@@ -87,8 +87,14 @@ def test_no_tracks_still_draws_possession() -> None:
     assert tuple(out[-1, 0]) == CFG.team_colors_bgr[0]
 
 
-def _under_box(img: np.ndarray) -> np.ndarray:
+def _speed_region(img: np.ndarray) -> np.ndarray:
+    """Below the default box (bottom edge at y=150): where the speed label goes."""
     return img[152:200, 60:200]
+
+
+def _id_region(img: np.ndarray) -> np.ndarray:
+    """Above the default box (top edge at y=50): where the track-id label goes."""
+    return img[0:48, 60:200]
 
 
 def test_hidden_speed_draws_no_label() -> None:
@@ -96,9 +102,37 @@ def test_hidden_speed_draws_no_label() -> None:
     hidden = _draw(frame, _tracks(), {1: 0}, {1: float("nan")})
     missing = _draw(frame, _tracks(), {1: 0}, {})
     shown = _draw(frame, _tracks(), {1: 0}, {1: 12.5})
-    assert np.array_equal(_under_box(hidden), _under_box(frame))
-    assert np.array_equal(_under_box(missing), _under_box(frame))
-    assert not np.array_equal(_under_box(shown), _under_box(frame))
+    assert np.array_equal(_speed_region(hidden), _speed_region(frame))
+    assert np.array_equal(_speed_region(missing), _speed_region(frame))
+    assert not np.array_equal(_speed_region(shown), _speed_region(frame))
+
+
+@pytest.mark.parametrize("speeds", [{}, {1: float("nan")}, {1: 12.5}])
+def test_track_id_is_always_drawn_above_the_box(speeds: dict[int, float]) -> None:
+    frame = _frame()
+    out = _draw(frame, _tracks(), {1: 0}, speeds)
+    assert not np.array_equal(_id_region(out), _id_region(frame))
+
+
+def test_track_id_label_shows_the_id() -> None:
+    def with_id(track_id: int) -> np.ndarray:
+        tracks = Tracks(
+            xyxy=np.array([[100.0, 50.0, 160.0, 150.0]]),
+            confidence=np.ones(1),
+            roles=(Role.PLAYER,),
+            track_ids=np.array([track_id]),
+        )
+        return _id_region(_draw(_frame(), tracks, {track_id: 0}))
+
+    assert not np.array_equal(with_id(1), with_id(7))
+    assert np.array_equal(with_id(7), with_id(7))
+
+
+def test_referee_and_unassigned_tracks_get_an_id_label() -> None:
+    frame = _frame()
+    for roles, teams in (((Role.REFEREE,), {1: 0}), ((Role.PLAYER,), {})):
+        out = _draw(frame, _tracks(roles), teams)
+        assert not np.array_equal(_id_region(out), _id_region(frame))
 
 
 def test_label_only_for_tracks_with_speed() -> None:

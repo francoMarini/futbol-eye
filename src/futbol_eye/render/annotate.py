@@ -1,6 +1,7 @@
-"""Per-frame annotation: boxes, speed labels, ball trail and possession bar.
+"""Per-frame annotation: boxes, track-id and speed labels, ball trail and possession bar.
 
-Missing data is hidden, not zeroed: a NaN or absent speed draws no label. A player (or
+Every drawn box gets a `#<track_id>` label above it (spec §7.7). Missing data is hidden, not
+zeroed: a NaN or absent speed draws no speed label under the box. A player (or
 goalkeeper) whose track id is missing from `teams` is drawn in the referee colour, because
 `RenderConfig` defines no neutral colour. Every pixel size scales with the frame height, so
 small and portrait frames keep the bar, labels and boxes in proportion.
@@ -71,6 +72,14 @@ def _draw_boxes(
         color_lookup=sv.ColorLookup.INDEX,
     ).annotate(scene, dets)
 
+    _draw_labels(
+        scene,
+        shown.xyxy,
+        [f"#{int(tid)}" for tid in shown.track_ids],
+        colors,
+        sv.Position.TOP_CENTER,
+        cfg,
+    )
     labelled = [
         i
         for i, tid in enumerate(shown.track_ids)
@@ -78,16 +87,34 @@ def _draw_boxes(
     ]
     if not labelled:
         return
-    labels = [f"{speeds_kmh[int(shown.track_ids[i])]:.1f} km/h" for i in labelled]
-    sub = sv.Detections(xyxy=shown.xyxy[labelled], tracker_id=shown.track_ids[labelled])
+    _draw_labels(
+        scene,
+        shown.xyxy[labelled],
+        [f"{speeds_kmh[int(shown.track_ids[i])]:.1f} km/h" for i in labelled],
+        [colors[i] for i in labelled],
+        sv.Position.BOTTOM_CENTER,
+        cfg,
+    )
+
+
+def _draw_labels(  # noqa: PLR0913, PLR0917 - private helper, one argument per label property
+    scene: NDArray[np.uint8],
+    xyxy: FloatArray,
+    labels: list[str],
+    colors: list[BgrColor],
+    position: sv.Position,
+    cfg: RenderConfig,
+) -> None:
+    """Draw one text label per box at `position`, on a background of the box colour."""
+    height = scene.shape[0]
     sv.LabelAnnotator(
-        color=sv.ColorPalette([_sv_color(colors[i]) for i in labelled]),
+        color=sv.ColorPalette([_sv_color(c) for c in colors]),
         color_lookup=sv.ColorLookup.INDEX,
         text_scale=cfg.label_font_scale * height / _REFERENCE_HEIGHT,
         text_thickness=_scaled(_LABEL_THICKNESS, height),
         text_padding=_scaled(_LABEL_PADDING, height),
-        text_position=sv.Position.BOTTOM_CENTER,
-    ).annotate(scene, sub, labels=labels)
+        text_position=position,
+    ).annotate(scene, sv.Detections(xyxy=xyxy), labels=labels)
 
 
 def _draw_trail(
