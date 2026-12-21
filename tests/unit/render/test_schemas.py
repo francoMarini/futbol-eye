@@ -54,6 +54,31 @@ def test_radar_doc_round_trip() -> None:
     assert raw["frames"][1]["camera_polygon"] is None
 
 
+def test_radar_doc_round_trips_referee_and_unassigned_without_team() -> None:
+    players = [
+        RadarPlayer(id=7, role=Role.REFEREE, x=50.0, y=30.0),
+        RadarPlayer(id=8, team=None, role=Role.PLAYER, x=40.0, y=10.0),
+        RadarPlayer(id=9, team=1, role=Role.GOALKEEPER, x=2.0, y=34.0),
+    ]
+    doc = RadarDoc(
+        fps=25.0,
+        pitch=PitchSize(length_m=105.0, width_m=68.0),
+        frames=[
+            RadarFrame(
+                t=0.0,
+                status=HomographyStatus.RELIABLE,
+                camera_polygon=POLY,
+                players=players,
+                ball=None,
+            )
+        ],
+    )
+    again = RadarDoc.model_validate_json(doc.model_dump_json())
+    assert again == doc
+    raw = json.loads(doc.model_dump_json())
+    assert [p["team"] for p in raw["frames"][0]["players"]] == [None, None, 1]
+
+
 def test_radar_doc_rejects_nan() -> None:
     with pytest.raises(ValidationError):
         RadarPlayer(id=1, team=0, role=Role.PLAYER, x=float("nan"), y=0.0)

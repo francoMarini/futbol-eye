@@ -25,8 +25,14 @@ class PitchSize(_Doc):
 
 
 class RadarPlayer(_Doc):
+    """One tracked person on the radar.
+
+    `team` is None for referees (drawn in the referee colour, spec §7.8) and for tracks that
+    have no team assignment.
+    """
+
     id: int
-    team: int
+    team: int | None = None
     role: Role
     x: float
     y: float
