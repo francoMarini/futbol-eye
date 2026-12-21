@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -17,15 +19,15 @@ def test_defaults_match_spec() -> None:
     s = Settings()
     p = s.pipeline
     assert p.detection.imgsz == 1280
-    assert p.detection.keypoint_imgsz == 640
+    assert p.pitch.keypoint_imgsz == 640
     assert p.processing_height == 720
     assert p.demo_min_reliable_share == 0.60
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.min_points == 4
-    assert p.pitch.hold_seconds == 0.5
+    assert p.pitch.hold_s == 0.5
     assert p.pitch.length_m == 105.0
     assert p.pitch.width_m == 68.0
-    assert p.ball.max_gap_seconds == 1.0
+    assert p.ball.max_gap_s == 1.0
     assert p.metrics.speed_window_s == 1.0
     assert p.metrics.min_track_age_s == 1.0
     assert p.metrics.max_speed_kmh == 38.0
@@ -34,12 +36,14 @@ def test_defaults_match_spec() -> None:
     assert p.teams.crops_per_track == 5
     assert p.teams.n_teams == 2
     assert s.queue.job_ttl_s == 86400
-    assert s.api.max_clip_seconds == 30
+    assert s.api.max_clip_s == 30
     assert s.api.max_input_height == 1080
     assert s.models.detector_source == "hub"
     assert s.models.detector_revision is None
-    assert str(s.storage.root) == "/data"
-    assert str(s.models.cache_dir) == "/models"
+    assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
+    assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
+    assert p.ball.max_speed_kmh == 162.0
+    assert p.detection.conf == 0.1
 
 
 def test_env_override_nested(monkeypatch: pytest.MonkeyPatch) -> None:
