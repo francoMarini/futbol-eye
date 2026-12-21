@@ -10,11 +10,12 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -26,6 +27,7 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -37,6 +39,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -49,8 +52,9 @@ jobs:
       - name: Coverage summary
         if: always()
         run: |
-          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
       - run: uv run coverage xml
+        if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:
