@@ -87,7 +87,7 @@ files = ["src/futbol_eye"]
 
 [[tool.mypy.overrides]]
 # Adapter packages ship without complete type information.
-module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*"]
+module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*", "torch.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

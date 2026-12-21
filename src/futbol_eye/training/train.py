@@ -1,12 +1,24 @@
 """Ultralytics training adapter. Only module that imports ``ultralytics`` (train extra)."""
 
-import os
+import re
 from pathlib import Path
 
+import torch
+import wandb
 from ultralytics import YOLO, settings
 
 from futbol_eye.training.config import TrainConfig
-from futbol_eye.training.resume import mark_complete, resolve_resume
+from futbol_eye.training.resume import is_complete, mark_complete, resolve_resume
+
+
+def _has_resume_state(ckpt_path: Path) -> bool:
+    """True if the checkpoint still carries optimizer/epoch state (an unfinished run).
+
+    Ultralytics strips both from ``last.pt`` when training ends; resuming such a file
+    would silently start a fresh training.
+    """
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    return bool(ckpt.get("optimizer") is not None and ckpt.get("epoch", -1) >= 0)
 
 
 def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
@@ -14,15 +26,37 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
 
     The run lives in ``runs_root / cfg.run_name``. The Colab notebook passes a Google
     Drive path as ``runs_root`` so that a disconnected session can resume; nothing is
-    hardcoded here. W&B is enabled through ``ultralytics.settings``; Ultralytics reads
-    ``WANDB_API_KEY`` from the environment, and the W&B project comes from the
-    ``WANDB_PROJECT`` env var, set from ``cfg.wandb_project``.
+    hardcoded here.
+
+    A finished run (``best.pt`` plus ``.complete``) is never retrained. If ``best.pt``
+    exists without the marker and ``last.pt`` has no optimizer/epoch state, the session
+    died after training ended: the marker is written and ``best.pt`` is returned.
+
+    A resume needs the dataset at the same path as the first run, because the checkpoint
+    stores the data yaml path. The notebook must download it to a fixed path.
+
+    W&B is enabled through ``ultralytics.settings``; ``WANDB_API_KEY`` is read from the
+    environment. The W&B run is initialised here with the configured project and a stable
+    id derived from ``run_name`` (``resume="allow"``), so a resumed session continues the
+    same W&B run and Ultralytics logs into it.
     """
-    settings.update({"wandb": True})
-    os.environ["WANDB_PROJECT"] = cfg.wandb_project
     run_dir = runs_root / cfg.run_name
+    best = run_dir / "weights" / "best.pt"
+    if is_complete(run_dir):
+        return best
 
     resume_ckpt = resolve_resume(run_dir)
+    if resume_ckpt is not None and best.is_file() and not _has_resume_state(resume_ckpt):
+        mark_complete(run_dir)
+        return best
+
+    settings.update({"wandb": True})
+    wandb.init(
+        project=cfg.wandb_project,
+        name=cfg.run_name,
+        id=re.sub(r"[^A-Za-z0-9_-]", "-", cfg.run_name),
+        resume="allow",
+    )
     if resume_ckpt is not None:
         YOLO(str(resume_ckpt)).train(resume=True)
     else:
@@ -30,6 +64,7 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
             data=str(data_yaml),
             project=str(runs_root),
             name=cfg.run_name,
+            exist_ok=True,
             imgsz=cfg.imgsz,
             epochs=cfg.epochs,
             batch=cfg.batch,
@@ -38,7 +73,6 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
             fliplr=cfg.fliplr,
         )
 
-    best = run_dir / "weights" / "best.pt"
     if not best.is_file():
         raise FileNotFoundError(f"Training finished but {best} is missing")
     mark_complete(run_dir)
