@@ -63,3 +63,16 @@ def test_secrets_read_via_userdata(cells: list[dict[str, Any]]) -> None:
     assert "from google.colab import userdata" in code
     for name in ("ROBOFLOW_API_KEY", "WANDB_API_KEY", "HF_TOKEN"):
         assert re.search(rf"userdata\.get\(\s*[\"']{name}[\"']", code)
+
+
+def test_shell_continuations_end_with_one_backslash(cells: list[dict[str, Any]]) -> None:
+    """IPython hands ``\\ `` to bash when a continuation ends in two backslashes."""
+    for cell in cells:
+        if cell["cell_type"] != "code":
+            continue
+        lines = _source(cell).splitlines()
+        for i, line in enumerate(lines):
+            assert not line.endswith("\\\\"), f"double backslash: {line!r}"
+            if line.endswith("\\"):
+                assert i + 1 < len(lines), f"continuation at the end of a cell: {line!r}"
+                assert lines[i + 1].strip(), f"continuation into a blank line: {line!r}"
