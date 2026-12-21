@@ -18,6 +18,11 @@ def test_pose_yaml_has_kpt_shape_and_flip_idx(tmp_path: Path) -> None:
     assert out.parent == tmp_path
 
 
+def test_pose_yaml_has_test_split(tmp_path: Path) -> None:
+    data = yaml.safe_load(write_pose_data_yaml(tmp_path, PitchModel()).read_text())
+    assert data["test"] == "test/images"
+
+
 def test_flip_idx_is_an_involution(tmp_path: Path) -> None:
     data = yaml.safe_load(write_pose_data_yaml(tmp_path, PitchModel()).read_text())
     flip = data["flip_idx"]

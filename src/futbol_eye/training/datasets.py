@@ -9,6 +9,7 @@ from futbol_eye.pitch.model import NUM_KEYPOINTS, PitchModel
 # Roboflow exports use these split folders.
 _TRAIN_DIR = "train/images"
 _VAL_DIR = "valid/images"
+_TEST_DIR = "test/images"
 _KEYPOINT_DIMS = 3  # x, y, visibility
 _DEFAULT_CLASS = "pitch"
 POSE_DATA_FILE = "pose_data.yaml"
@@ -38,6 +39,7 @@ def write_pose_data_yaml(dataset_dir: Path, pitch: PitchModel) -> Path:
         "path": str(dataset_dir.resolve()),
         "train": _TRAIN_DIR,
         "val": _VAL_DIR,
+        "test": _TEST_DIR,
         "kpt_shape": [NUM_KEYPOINTS, _KEYPOINT_DIMS],
         "flip_idx": list(pitch.flip_index()),
         "names": _class_names(dataset_dir),

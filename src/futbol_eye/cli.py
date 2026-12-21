@@ -30,6 +30,7 @@ WANDB_DISABLED = "disabled"
 HF_TOKEN_ENV = "HF_TOKEN"
 METRICS_FILENAME = "metrics.json"
 README_FILENAME = "README.md"
+DATA_FILENAME = "data.yaml"
 NOT_AVAILABLE = "n/a"
 NOT_PUBLISHED = "Not published."
 
@@ -116,7 +117,9 @@ def train(
 
     spec = cfg.dataset
     # Deterministic path: a resumed run needs the dataset where the first run saw it.
-    dataset_dir = download_dataset(spec, data_root / f"{spec.project}-v{spec.version}", api_key)
+    # Absolute: Ultralytics resolves a relative dataset path against its own datasets dir.
+    target = (data_root / f"{spec.project}-v{spec.version}").resolve()
+    dataset_dir = download_dataset(spec, target, api_key).resolve()
     if task is TrainTask.pitch:
         from futbol_eye.training.datasets import write_pose_data_yaml  # noqa: PLC0415 - lazy: train extra
 
@@ -125,7 +128,10 @@ def train(
             dataset_dir, PitchModel(pitch_cfg.length_m, pitch_cfg.width_m)
         )
     else:
-        data_yaml = dataset_dir / "data.yaml"
+        data_yaml = dataset_dir / DATA_FILENAME
+        if not data_yaml.is_file():
+            _fail(f"{data_yaml} not found after the dataset download.")
+    typer.echo(f"data yaml: {data_yaml}")
     typer.echo(str(run_training(cfg, data_yaml, runs_root)))
 
 
@@ -136,12 +142,19 @@ def evaluate(
     out: Annotated[Path, typer.Option("--out", help="Where to write the metrics JSON.")],
     data_yaml: Annotated[Path, typer.Option("--data-yaml", help="Dataset data file.")],
 ) -> None:
-    """Evaluate weights on the test split and write the metrics JSON."""
+    """Evaluate weights on the test split and write the metrics JSON.
+
+    The adapter also writes metrics.json next to the weights.
+    """
     cfg = _load_cfg(config)
+    data_yaml = data_yaml.resolve()  # Ultralytics resolves relative paths its own way
+    if not data_yaml.is_file():
+        _fail(f"data yaml not found: {data_yaml}")
 
     from futbol_eye.training.evaluate import evaluate as run_evaluation  # noqa: PLC0415 - lazy: train extra
 
     metrics = run_evaluation(weights, data_yaml, cfg.task)
+    out.parent.mkdir(parents=True, exist_ok=True)
     write_metrics_json(metrics, out)
     typer.echo(f"{_summary(metrics)} -> {out}")
 
@@ -160,17 +173,27 @@ def publish(
 ) -> None:
     """Write the model card and upload the folder to the Hugging Face Hub after confirmation."""
     cfg = _load_cfg(config)
+    if not folder.is_dir():
+        _fail(f"folder to publish not found: {folder}")
     _require_env(HF_TOKEN_ENV)
+    metrics_path = metrics or folder / METRICS_FILENAME
+    try:
+        values = read_metrics_json(metrics_path, cfg.task)
+        card = render_model_card(cfg, values, wandb_url)
+    except (OSError, ValueError) as exc:
+        _fail(f"cannot build the model card from {metrics_path}: {exc}")
 
     from futbol_eye.training.hub_adapter import HfHubClient  # noqa: PLC0415 - lazy: train extra
     from futbol_eye.training.publish import publish as run_publish  # noqa: PLC0415 - lazy: train extra
 
-    values = read_metrics_json(metrics or folder / METRICS_FILENAME, cfg.task)
-    card = render_model_card(cfg, values, wandb_url)
-    (folder / README_FILENAME).write_text(card, encoding="utf-8")
+    readme = folder / README_FILENAME
 
-    def confirm(prompt: str) -> bool:
-        return True if yes else typer.confirm(prompt)
+    def confirm_and_write(prompt: str) -> bool:
+        note = f"{prompt} {readme} will be written (overwritten if present)."
+        if not (yes or typer.confirm(note)):
+            return False
+        readme.write_text(card, encoding="utf-8")
+        return True
 
-    sha = run_publish(folder, cfg.hf_repo, HfHubClient(), confirm)
+    sha = run_publish(folder, cfg.hf_repo, HfHubClient(), confirm_and_write)
     typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")
