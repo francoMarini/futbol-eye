@@ -6,14 +6,18 @@ repos:
       - id: trailing-whitespace
       - id: check-added-large-files
         args: ["--maxkb=2048"]
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.10
-    hooks:
-      - id: ruff
-        args: ["--fix"]
-      - id: ruff-format
   - repo: local
     hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run ruff format --check
+        language: system
+        types: [python]
       - id: mypy
         name: mypy
         entry: uv run mypy
