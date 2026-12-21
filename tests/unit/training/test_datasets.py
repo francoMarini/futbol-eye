@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import yaml
 
 from futbol_eye.pitch.model import NUM_KEYPOINTS, PitchModel
@@ -38,3 +39,9 @@ def test_names_mapping_in_existing_data_yaml(tmp_path: Path) -> None:
     (tmp_path / "data.yaml").write_text(yaml.safe_dump({"names": {0: "field"}}))
     data = yaml.safe_load(write_pose_data_yaml(tmp_path, PitchModel()).read_text())
     assert data["names"] == {0: "field"}
+
+
+def test_non_mapping_data_yaml_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "data.yaml").write_text("- a\n- b\n")
+    with pytest.raises(ValueError, match="YAML mapping"):
+        write_pose_data_yaml(tmp_path, PitchModel())

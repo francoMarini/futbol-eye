@@ -16,6 +16,7 @@ def test_detect_config_values() -> None:
     assert cfg.dataset.project == "football-players-detection-3zvbc"
     assert cfg.dataset.workspace == "roboflow-jvuqo"
     assert cfg.dataset.version == 20
+    assert cfg.dataset.format == "yolo26"
 
 
 def test_pitch_config_values() -> None:
@@ -24,7 +25,8 @@ def test_pitch_config_values() -> None:
     assert cfg.imgsz == 640
     assert cfg.base_model == "yolo26n-pose.pt"
     assert cfg.dataset.project == "football-field-detection-f07vi"
-    assert cfg.dataset.version == 17
+    assert cfg.dataset.version == 18
+    assert cfg.dataset.format == "yolo26"
     assert cfg.fliplr == 0.5
 
 

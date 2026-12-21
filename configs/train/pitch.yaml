@@ -1,6 +1,6 @@
 # Pitch keypoint model (YOLO26n-pose, 32 keypoints, at 640).
 # Dataset: Roboflow Universe roboflow-jvuqo/football-field-detection-f07vi, CC BY 4.0.
-# Version v17 pinned as the current one on 2026-12-21 (Universe not fetchable by tooling; verify).
+# Version v18 verified on Roboflow Universe on 2026-12-21 (v20 detect, v18 pitch).
 #
 # fliplr 0.5 (default): Ultralytics mirrors the image left-right, which in a broadcast view maps
 # the pitch under x -> length - x. PitchModel.flip_index() is exactly that permutation, and the
@@ -10,8 +10,8 @@ base_model: yolo26n-pose.pt
 dataset:
   workspace: roboflow-jvuqo
   project: football-field-detection-f07vi
-  version: 17
-  format: yolov8
+  version: 18
+  format: yolo26
 imgsz: 640
 epochs: 200
 batch: 16

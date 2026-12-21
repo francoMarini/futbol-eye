@@ -17,7 +17,10 @@ POSE_DATA_FILE = "pose_data.yaml"
 def _class_names(dataset_dir: Path) -> dict[int, str]:
     source = dataset_dir / "data.yaml"
     if source.is_file():
-        names = (yaml.safe_load(source.read_text(encoding="utf-8")) or {}).get("names")
+        loaded = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise ValueError(f"{source} must contain a YAML mapping, got {type(loaded).__name__}")
+        names = loaded.get("names")
         if isinstance(names, list) and names:
             return {i: str(n) for i, n in enumerate(names)}
         if isinstance(names, dict) and names:

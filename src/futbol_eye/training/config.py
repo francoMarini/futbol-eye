@@ -6,10 +6,10 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
-# Roboflow export format strings. Ultralytics reads the same label layout from all of them.
-# The exact YOLO26 string could not be confirmed against the Roboflow docs at implementation
-# time, so we use the documented Ultralytics-compatible "yolov8" (it also covers keypoints).
-DatasetFormat = Literal["yolov8", "yolov11"]
+# Roboflow export format strings. "yolo26" is the string used by Roboflow's own notebook
+# roboflow/notebooks: train-yolo26-object-detection-on-custom-dataset.ipynb
+# (version.download("yolo26")). "yolov8" stays accepted as an Ultralytics-compatible fallback.
+DatasetFormat = Literal["yolo26", "yolov8"]
 
 
 class _Frozen(BaseModel):
@@ -22,7 +22,7 @@ class DatasetSpec(_Frozen):
     workspace: str
     project: str
     version: PositiveInt
-    format: DatasetFormat = "yolov8"
+    format: DatasetFormat = "yolo26"
 
 
 class TrainConfig(_Frozen):

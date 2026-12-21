@@ -27,9 +27,10 @@ Their frames come from the DFL Bundesliga Data Shootout on Kaggle, whose data is
   `PitchModel.flip_index()` (the `flip_idx` written to the pose data file). The keypoint order
   was checked against roboflow/sports `sports/configs/soccer.py`. If a future dataset version
   changes the layout, set `fliplr: 0.0` in `configs/train/pitch.yaml`.
-- Dataset versions (v20, v17) and the Roboflow export string (`yolov8`, an
-  Ultralytics-compatible format) could not be confirmed against Roboflow Universe when this
-  was written, because the site refused automated access. Re-check both before the first run.
+- Dataset versions were verified on Roboflow Universe on 2026-12-21 (v20 detect, v18 pitch).
+  The export format string is `yolo26`, as used by Roboflow's notebook
+  `roboflow/notebooks/notebooks/train-yolo26-object-detection-on-custom-dataset.ipynb`
+  (`version.download("yolo26")`). `yolov8` stays accepted as a fallback.
 
 ## Consequences
 
