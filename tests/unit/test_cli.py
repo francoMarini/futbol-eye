@@ -1,10 +1,448 @@
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+import yaml
 from typer.testing import CliRunner
 
 from futbol_eye import __version__
 from futbol_eye.cli import app
+from futbol_eye.training.metrics import (
+    ClassMetrics,
+    DetectionMetrics,
+    PitchMetrics,
+    build_detection_metrics,
+    write_metrics_json,
+)
 
 
 def test_version_command_prints_version() -> None:
     result = CliRunner().invoke(app, ["version"])
     assert result.exit_code == 0
     assert result.stdout.strip() == __version__
+
+
+# --- train / evaluate / publish -------------------------------------------------------
+
+
+DETECT_CFG = {
+    "task": "detect",
+    "base_model": "yolo26s.pt",
+    "dataset": {"workspace": "ws", "project": "proj", "version": 3},
+    "imgsz": 1280,
+    "epochs": 1,
+    "batch": 2,
+    "patience": 1,
+    "seed": 0,
+    "fliplr": 0.5,
+    "wandb_project": "wp",
+    "run_name": "run1",
+    "hf_repo": "user/repo",
+}
+
+
+def _write_cfg(tmp_path: Path, **over: Any) -> Path:
+    path = tmp_path / "cfg.yaml"
+    path.write_text(yaml.safe_dump({**DETECT_CFG, **over}), encoding="utf-8")
+    return path
+
+
+def _fake_module(monkeypatch: pytest.MonkeyPatch, name: str, **attrs: Any) -> ModuleType:
+    mod = ModuleType(name)
+    for key, value in attrs.items():
+        setattr(mod, key, value)
+    monkeypatch.setitem(sys.modules, name, mod)
+    return mod
+
+
+def _detection() -> DetectionMetrics:
+    cm = ClassMetrics(map50=0.5, map50_95=0.3, precision=0.6, recall=0.7)
+    return build_detection_metrics(0.5, 0.3, {"ball": cm})
+
+
+class _Calls:
+    def __init__(self) -> None:
+        self.download: list[Any] = []
+        self.train: list[Any] = []
+        self.pose_yaml: list[Any] = []
+
+
+def _patch_train(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Calls:
+    calls = _Calls()
+
+    def download(spec: Any, dest: Path, api_key: str) -> Path:
+        calls.download.append((spec, dest, api_key))
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "data.yaml").write_text("names: [ball]\n")
+        return dest
+
+    def train(cfg: Any, data_yaml: Path, runs_root: Path) -> Path:
+        calls.train.append((cfg, data_yaml, runs_root))
+        return runs_root / "best.pt"
+
+    def pose_yaml(dataset_dir: Path, pitch: Any) -> Path:
+        calls.pose_yaml.append(dataset_dir)
+        return dataset_dir / "pose.yaml"
+
+    _fake_module(monkeypatch, "futbol_eye.training.roboflow_adapter", download_dataset=download)
+    _fake_module(monkeypatch, "futbol_eye.training.train", train=train)
+    monkeypatch.setattr("futbol_eye.training.datasets.write_pose_data_yaml", pose_yaml)
+    return calls
+
+
+def test_help_lists_commands() -> None:
+    result = CliRunner().invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for name in ("version", "train", "evaluate", "publish"):
+        assert name in result.stdout
+
+
+def test_train_dispatches_task(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    result = CliRunner().invoke(
+        app,
+        [
+            "train", "detect", "--config", str(_write_cfg(tmp_path)),
+            "--runs-root", str(tmp_path / "runs"), "--data-root", str(tmp_path / "data"),
+        ],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert len(calls.train) == 1
+    assert calls.download[0][1] == tmp_path / "data" / "proj-v3"
+    assert calls.download[0][2] == "rf"
+    assert calls.pose_yaml == []
+    assert str(tmp_path / "runs" / "best.pt") in result.stdout
+
+
+def test_train_pitch_writes_pose_yaml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    cfg = _write_cfg(tmp_path, task="pose")
+    result = CliRunner().invoke(
+        app,
+        ["train", "pitch", "--config", str(cfg), "--runs-root", str(tmp_path / "r"),
+         "--data-root", str(tmp_path / "d")],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert len(calls.pose_yaml) == 1
+    assert calls.train[0][1].name == "pose.yaml"
+
+
+def test_train_task_config_mismatch_exits_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    result = CliRunner().invoke(
+        app, ["train", "pitch", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r"]
+    )
+    assert result.exit_code == 2
+    assert "does not match" in result.output
+    assert calls.train == []
+
+
+def test_missing_roboflow_key_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.delenv("ROBOFLOW_API_KEY", raising=False)
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    result = CliRunner().invoke(
+        app, ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r"]
+    )
+    assert result.exit_code == 2
+    assert "ROBOFLOW_API_KEY" in result.output
+    assert calls.download == []
+
+
+def test_missing_wandb_key_exits_2_unless_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    args = ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r",
+            "--data-root", str(tmp_path / "d")]  # fmt: skip
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "WANDB_MODE=disabled" in result.output
+    assert calls.train == []
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    assert CliRunner().invoke(app, args).exit_code == 0
+
+
+def test_evaluate_writes_metrics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[Any] = []
+
+    def fake_eval(weights: Path, data_yaml: Path, task: str) -> DetectionMetrics:
+        seen.append((weights, data_yaml, task))
+        return _detection()
+
+    _fake_module(monkeypatch, "futbol_eye.training.evaluate", evaluate=fake_eval)
+    (tmp_path / "d.yaml").write_text("x: 1\n")
+    out = tmp_path / "m.json"
+    result = CliRunner().invoke(
+        app,
+        ["evaluate", "--config", str(_write_cfg(tmp_path)), "--weights", "w.pt",
+         "--data-yaml", str(tmp_path / "d.yaml"), "--out", str(out)],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert seen == [(Path("w.pt"), tmp_path / "d.yaml", "detect")]
+    assert DetectionMetrics.model_validate_json(out.read_text()).map50 == 0.5
+    assert "mAP50" in result.stdout
+
+
+def test_evaluate_pitch_summary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    pm = PitchMetrics(
+        pose_map50=0.9,
+        pose_map50_95=0.8,
+        mean_reprojection_error_m=None,
+        frames_with_homography=0.7,
+    )
+    _fake_module(monkeypatch, "futbol_eye.training.evaluate", evaluate=lambda w, d, t: pm)
+    (tmp_path / "d.yaml").write_text("x: 1\n")
+    result = CliRunner().invoke(
+        app,
+        ["evaluate", "--config", str(_write_cfg(tmp_path, task="pose")), "--weights", "w.pt",
+         "--data-yaml", str(tmp_path / "d.yaml"), "--out", str(tmp_path / "m.json")],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert "n/a" in result.stdout
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.uploads: list[Path] = []
+        self.repo_ids: list[str] = []
+
+    def upload_folder(self, repo_id: str, folder: Path, commit_message: str) -> str:
+        self.uploads.append(folder)
+        self.repo_ids.append(repo_id)
+        return "abc123"
+
+
+def _publish_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, _Client]:
+    client = _Client()
+    _fake_module(monkeypatch, "futbol_eye.training.hub_adapter", HfHubClient=lambda: client)
+    monkeypatch.setenv("HF_TOKEN", "tok")
+    folder = tmp_path / "pub"
+    folder.mkdir()
+    write_metrics_json(_detection(), folder / "metrics.json")
+    return folder, client
+
+
+def test_publish_without_yes_prompts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    result = CliRunner().invoke(
+        app, ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder)],
+        input="n\n",
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert "Publish" in result.stdout
+    assert "Not published." in result.stdout
+    assert client.uploads == []
+
+
+def test_publish_yes_calls_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder), "--yes",
+         "--wandb-url", "https://wandb.ai/x"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert client.uploads == [folder]
+    assert "abc123" in result.stdout
+    assert (folder / "README.md").read_text().strip() != ""
+
+
+def test_publish_repo_id_overrides_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    cfg_path = _write_cfg(tmp_path)
+    base = ["publish", "--config", str(cfg_path), "--folder", str(folder), "--yes"]
+    assert CliRunner().invoke(app, base).exit_code == 0
+    result = CliRunner().invoke(app, [*base, "--repo-id", "someone/detector"])
+    assert result.exit_code == 0, result.output
+    assert client.repo_ids[1] == "someone/detector"
+    assert client.repo_ids[0] != "someone/detector"
+
+
+def test_publish_missing_hf_token_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    monkeypatch.delenv("HF_TOKEN")
+    result = CliRunner().invoke(
+        app, ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder), "--yes"]
+    )
+    assert result.exit_code == 2
+    assert "HF_TOKEN" in result.output
+    assert client.uploads == []
+
+
+def test_train_relative_data_root_gives_absolute_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    result = CliRunner().invoke(
+        app,
+        ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r",
+         "--data-root", "rel"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert calls.download[0][1].is_absolute()
+    assert calls.train[0][1].is_absolute()
+    assert str(calls.train[0][1]) in result.stdout
+
+
+def test_train_missing_data_yaml_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _patch_train(monkeypatch, tmp_path)
+    _fake_module(
+        monkeypatch,
+        "futbol_eye.training.roboflow_adapter",
+        download_dataset=lambda spec, dest, api_key: dest,
+    )
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    result = CliRunner().invoke(
+        app,
+        ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r",
+         "--data-root", str(tmp_path / "d")],
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+def test_secrets_never_echoed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "SECRET-RF")
+    monkeypatch.setenv("WANDB_API_KEY", "SECRET-WB")
+    result = CliRunner().invoke(
+        app,
+        ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "r",
+         "--data-root", str(tmp_path / "d")],
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert "SECRET" not in result.output
+
+
+def test_evaluate_relative_data_yaml_made_absolute_and_out_dir_created(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[Path] = []
+
+    def fake_eval(weights: Path, data_yaml: Path, task: str) -> DetectionMetrics:
+        seen.append(data_yaml)
+        return _detection()
+
+    _fake_module(monkeypatch, "futbol_eye.training.evaluate", evaluate=fake_eval)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "d.yaml").write_text("x: 1\n")
+    out = tmp_path / "new" / "sub" / "m.json"
+    result = CliRunner().invoke(
+        app,
+        ["evaluate", "--config", str(_write_cfg(tmp_path)), "--weights", "w.pt",
+         "--data-yaml", "d.yaml", "--out", str(out)],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert seen[0].is_absolute()
+    assert out.is_file()
+
+
+def test_evaluate_missing_data_yaml_exits_2(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        app,
+        ["evaluate", "--config", str(_write_cfg(tmp_path)), "--weights", "w.pt",
+         "--data-yaml", str(tmp_path / "none.yaml"), "--out", str(tmp_path / "m.json")],
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+@pytest.mark.parametrize("pre_existing", [False, True])
+def test_publish_declined_leaves_readme_untouched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pre_existing: bool
+) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    if pre_existing:
+        (folder / "README.md").write_text("old")
+    result = CliRunner().invoke(
+        app, ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder)],
+        input="n\n",
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert "README.md" in result.stdout
+    assert client.uploads == []
+    if pre_existing:
+        assert (folder / "README.md").read_text() == "old"
+    else:
+        assert not (folder / "README.md").exists()
+
+
+def test_publish_missing_folder_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _publish_setup(monkeypatch, tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(tmp_path / "nope"),
+         "--yes"],
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+def test_publish_missing_metrics_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    (folder / "metrics.json").unlink()
+    result = CliRunner().invoke(
+        app, ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder), "--yes"]
+    )
+    assert result.exit_code == 2
+    assert "error:" in result.output
+    assert client.uploads == []
+
+
+def test_publish_invalid_metrics_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, _ = _publish_setup(monkeypatch, tmp_path)
+    (folder / "metrics.json").write_text("{not json")
+    result = CliRunner().invoke(
+        app, ["publish", "--config", str(_write_cfg(tmp_path)), "--folder", str(folder), "--yes"]
+    )
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+def test_publish_task_metrics_mismatch_exits_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder, _ = _publish_setup(monkeypatch, tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["publish", "--config", str(_write_cfg(tmp_path, task="pose")), "--folder", str(folder),
+         "--yes"],
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+def test_train_relative_runs_root_reaches_adapter_absolute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "runs"],
+    )
+    assert result.exit_code == 0, result.output
+    runs_root = calls.train[0][2]
+    assert runs_root.is_absolute()
+    assert runs_root == (tmp_path / "runs").resolve()

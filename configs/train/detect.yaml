@@ -1,0 +1,20 @@
+# Players / goalkeepers / referees / ball detector (YOLO26s at 1280).
+# Dataset: Roboflow Universe roboflow-jvuqo/football-players-detection-3zvbc, CC BY 4.0.
+# Version v20 verified on Roboflow Universe on 2026-12-21 (v20 detect, v18 pitch).
+task: detect
+base_model: yolo26s.pt
+dataset:
+  workspace: roboflow-jvuqo
+  project: football-players-detection-3zvbc
+  version: 20
+  # Export string from Roboflow notebook train-yolo26-object-detection-on-custom-dataset.
+  format: yolo26
+imgsz: 1280
+epochs: 100
+batch: 16
+patience: 20
+seed: 0
+fliplr: 0.5
+wandb_project: futbol-eye
+run_name: detector-yolo26s
+hf_repo: futbol-eye/detector

@@ -50,6 +50,7 @@ dev = [
     "hypothesis",
     "pre-commit",
     "playwright",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 
 [build-system]
@@ -86,7 +87,7 @@ files = ["src/futbol_eye"]
 
 [[tool.mypy.overrides]]
 # Adapter packages ship without complete type information.
-module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*"]
+module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*", "torch.*", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -114,7 +115,16 @@ markers = [
 branch = true
 source = ["futbol_eye"]
 # Adapters are appended here as they are created, each with a "# reason:" comment.
-omit = []
+omit = [
+    # reason: Roboflow SDK adapter, needs the train extra and an API key; exercised on Colab.
+    "*/futbol_eye/training/roboflow_adapter.py",
+    # reason: Ultralytics training adapter, needs the train extra and a GPU; exercised on Colab.
+    "*/futbol_eye/training/train.py",
+    # reason: Ultralytics evaluation adapter, needs the train extra and trained weights; run on Colab.
+    "*/futbol_eye/training/evaluate.py",
+    # reason: Hugging Face Hub adapter, needs the train extra and HF_TOKEN; run by the owner.
+    "*/futbol_eye/training/hub_adapter.py",
+]
 
 [tool.coverage.report]
 fail_under = 90
