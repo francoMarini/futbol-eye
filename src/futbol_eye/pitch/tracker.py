@@ -92,7 +92,7 @@ class HomographyTracker:
 
     def _hold(self) -> FrameHomography:
         if self._last is None or self._frames_held >= self._max_hold_frames:
-            self._last = None
+            self._reset()  # restart smoothing: the next fit must not blend with stale corners
             return _LOST
         self._frames_held += 1
         return FrameHomography(

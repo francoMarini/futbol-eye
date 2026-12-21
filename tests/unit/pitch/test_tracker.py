@@ -72,10 +72,14 @@ def test_lost_has_no_matrix() -> None:
 
 def test_recovers_after_lost() -> None:
     tr = _tracker()
+    tr.update(-1 / FPS, _good(), scene_cut=False)
     for k in range(20):
         tr.update(k / FPS, None, scene_cut=False)
-    out = tr.update(20 / FPS, _good(), scene_cut=False)
+    other: FloatArray = np.array([[0.2, 0.0, 5.0], [0.0, 0.2, 5.0], [0.0, 0.0, 1.0]])
+    out = tr.update(20 / FPS, _good(other), scene_cut=False)
     assert out.status is HomographyStatus.RELIABLE
+    assert out.camera_polygon_m is not None
+    np.testing.assert_allclose(out.camera_polygon_m, project(other, CORNERS), atol=1e-9)
 
 
 def test_scene_cut_resets_hold_and_filter() -> None:

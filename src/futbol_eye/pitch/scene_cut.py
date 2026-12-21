@@ -19,6 +19,7 @@ def _histogram(frame: NDArray[np.uint8]) -> NDArray[np.float32]:
 def is_scene_cut(prev: NDArray[np.uint8], frame: NDArray[np.uint8], threshold: float) -> bool:
     """True when 1 - correlation of the two frames' HSV histograms exceeds `threshold`.
 
+    There is no previous frame at frame 0: the caller passes `scene_cut=False` there.
     Frames of different sizes are compared on their histograms, which are size independent.
     """
     if prev.dtype != np.uint8 or frame.dtype != np.uint8:

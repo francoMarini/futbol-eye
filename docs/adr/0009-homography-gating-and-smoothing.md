@@ -24,6 +24,11 @@ unrelated views.
 - A scene cut (HSV histogram correlation below `1 - scene_cut_threshold`) resets the filter and
   the hold, so a cut without a reliable fit is `LOST` at once.
 
+- The hold counts `update` calls, so the caller makes exactly one call per frame. For frame 0
+  there is no previous frame, so the caller passes `scene_cut=False`.
+- The filter is also reset when the hold expires (LOST), so the first fit after a dropout is
+  not blended with stale corners.
+
 ## Consequences
 
 Downstream code sees `RELIABLE`, `HELD` or `LOST` and never a raw jittery or invalid matrix.
