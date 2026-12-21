@@ -1,7 +1,14 @@
 import pytest
 from pydantic import ValidationError
 
-from futbol_eye.config import MetricsConfig, Settings, load_settings
+from futbol_eye.config import (
+    MetricsConfig,
+    PitchConfig,
+    RenderConfig,
+    Settings,
+    TrackingConfig,
+    load_settings,
+)
 
 
 def test_defaults_match_spec() -> None:
@@ -50,3 +57,18 @@ def test_models_are_frozen() -> None:
 
 def test_load_settings_is_cached() -> None:
     assert load_settings() is load_settings()
+
+
+def test_rejects_out_of_range_colour_channel() -> None:
+    with pytest.raises(ValidationError):
+        RenderConfig(referee_color_bgr=(300, -1, 0))
+
+
+def test_rejects_low_conf_above_high_conf() -> None:
+    with pytest.raises(ValidationError):
+        TrackingConfig(low_conf_det_threshold=0.9, high_conf_det_threshold=0.6)
+
+
+def test_rejects_min_inliers_below_min_points() -> None:
+    with pytest.raises(ValidationError):
+        PitchConfig(min_points=6, min_inliers=4)

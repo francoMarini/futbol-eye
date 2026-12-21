@@ -2,12 +2,21 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveFloat, PositiveInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BgrColor = tuple[int, int, int]
+Channel = Annotated[int, Field(ge=0, le=255)]
+BgrColor = tuple[Channel, Channel, Channel]
 
 
 class _Frozen(BaseModel):
@@ -42,6 +51,12 @@ class TrackingConfig(_Frozen):
     minimum_iou_threshold: float = Field(
         default=0.1, ge=0, le=1, description="ByteTrack: minimum IoU to associate a detection."
     )
+
+    @model_validator(mode="after")
+    def _low_not_above_high(self) -> Self:
+        if self.low_conf_det_threshold > self.high_conf_det_threshold:
+            raise ValueError("low_conf_det_threshold must be <= high_conf_det_threshold")
+        return self
 
 
 class TeamsConfig(_Frozen):
@@ -113,6 +128,12 @@ class PitchConfig(_Frozen):
         le=1,
         description="Histogram distance above which a scene cut is declared.",
     )
+
+    @model_validator(mode="after")
+    def _inliers_cover_points(self) -> Self:
+        if self.min_inliers < self.min_points:
+            raise ValueError("min_inliers must be >= min_points")
+        return self
 
 
 class MetricsConfig(_Frozen):
