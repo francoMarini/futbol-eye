@@ -68,9 +68,14 @@ def analyze_clip(
     cfg: PipelineConfig,
     progress: Callable[[float], None] = lambda _: None,
 ) -> ClipResult:
-    """Analyse one clip and write `annotated.mp4`, `radar.json`, `stats.json`, `heatmap.png`."""
+    """Analyse one clip and write `annotated.mp4`, `radar.json`, `stats.json`, `heatmap.png`.
+
+    `out_dir` is created if missing. On failure the artifacts written so far are left in
+    `out_dir`; removing them is the caller's job.
+    """
     start = time.perf_counter()
     _check_pitch(components, cfg)
+    out_dir.mkdir(parents=True, exist_ok=True)
     info = probe(video)
     fps = info.fps
     report = _Progress(progress)

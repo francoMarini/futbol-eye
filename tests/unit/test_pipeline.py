@@ -468,6 +468,16 @@ def test_player_above_horizon_gets_no_pitch_position(tmp_path: Path) -> None:
         assert player.y == pytest.approx(67.63, abs=0.05)
 
 
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_analyze_clip_creates_out_dir(tmp_path: Path) -> None:
+    video = _write_clip(tmp_path / "clip.avi")
+    out = tmp_path / "missing" / "out"
+    result = analyze_clip(video, out, _components(), PipelineConfig())
+    assert out.is_dir()
+    assert result.stats.parent == out
+    assert result.stats.is_file()
+
+
 def test_pitch_model_comes_from_pitch_config() -> None:
     pitch = pitch_model(PitchConfig(length_m=100.0, width_m=64.0))
     assert (pitch.length_m, pitch.width_m) == (100.0, 64.0)
