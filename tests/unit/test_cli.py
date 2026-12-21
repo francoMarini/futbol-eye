@@ -453,16 +453,32 @@ def test_train_relative_runs_root_reaches_adapter_absolute(
 # --- analyze ---------------------------------------------------------------------------
 
 
-def _patch_pipeline(monkeypatch: pytest.MonkeyPatch, analyze: Any) -> list[Any]:
+def _patch_pipeline(
+    monkeypatch: pytest.MonkeyPatch, analyze: Any, build_error: Exception | None = None
+) -> list[Any]:
+    """Fake probe, component building and the pipeline; returns the settings built from."""
     built: list[Any] = []
 
     def fake_build(settings: Any) -> str:
         built.append(settings)
+        if build_error is not None:
+            raise build_error
         return "components"
 
+    monkeypatch.setattr("futbol_eye.io.video.probe", lambda _path: None)
     monkeypatch.setattr(components, "build_components", fake_build)
     monkeypatch.setattr("futbol_eye.pipeline.analyze_clip", analyze)
     return built
+
+
+def _video(tmp_path: Path) -> Path:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    return video
+
+
+def _never_called(*_: Any, **__: Any) -> None:
+    raise AssertionError("analyze_clip must not run")
 
 
 def test_analyze_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -492,8 +508,8 @@ def test_analyze_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert calls[0][4] is True
     for name in ("annotated.mp4", "radar.json", "stats.json", "heatmap.png"):
         assert str(out.resolve() / name) in result.stdout
-    assert "12.5" in result.stdout
-    assert "80" in result.stdout
+    assert "processing time: 12.5 s" in result.stdout
+    assert "reliable homography: 80%" in result.stdout
 
 
 def test_analyze_invalid_video_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -515,3 +531,64 @@ def test_analyze_missing_video_exits_2(tmp_path: Path) -> None:
     )
     assert result.exit_code == 2
     assert "error:" in result.output
+
+
+def test_analyze_unreadable_video_exits_2_before_building(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real probe runs: b"x" is not a video.
+    monkeypatch.setattr(components, "build_components", _never_called)
+    monkeypatch.setattr("futbol_eye.pipeline.analyze_clip", _never_called)
+    out = tmp_path / "o"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert "error: cannot open" in result.output
+    assert not out.exists()
+
+
+def test_analyze_model_resolution_error_exits_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_pipeline(monkeypatch, _never_called, ValueError("pitch_revision is not pinned"))
+    out = tmp_path / "o"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert "error: pitch_revision is not pinned" in result.output
+    assert not out.exists()
+
+
+def test_analyze_without_ml_extra_exits_2_with_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = ModuleNotFoundError("No module named 'ultralytics'", name="ultralytics")
+    _patch_pipeline(monkeypatch, _never_called, error)
+    result = CliRunner().invoke(
+        app, ["analyze", str(_video(tmp_path)), "--out", str(tmp_path / "o")]
+    )
+    assert result.exit_code == 2
+    assert "error: No module named 'ultralytics'" in result.output
+    assert "pip install 'futbol-eye[ml]'" in result.output
+
+
+def test_analyze_out_is_a_file_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    built = _patch_pipeline(monkeypatch, _never_called)
+    out = tmp_path / "out"
+    out.write_text("not a folder")
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert "not a directory" in result.output
+    assert built == []
+
+
+def test_analyze_unexpected_error_propagates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("boom")
+
+    _patch_pipeline(monkeypatch, broken)
+    result = CliRunner().invoke(
+        app, ["analyze", str(_video(tmp_path)), "--out", str(tmp_path / "o")]
+    )
+    assert result.exit_code != 2
+    assert isinstance(result.exception, RuntimeError)
