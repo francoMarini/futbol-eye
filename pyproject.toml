@@ -30,6 +30,7 @@ ml = [
     "transformers",
     "umap-learn",
     "trackers==2.7.1",
+    "huggingface_hub",
 ]
 train = [
     "roboflow",
@@ -134,6 +135,8 @@ omit = [
     "*/futbol_eye/teams/siglip.py",
     # reason: UMAP reducer adapter, needs the ml extra (umap-learn); covered by tests/integration.
     "*/futbol_eye/teams/umap_reducer.py",
+    # reason: Hugging Face Hub download adapter, needs the network and huggingface_hub; covered by tests/integration.
+    "*/futbol_eye/models/hf_download.py",
 ]
 
 [tool.coverage.report]

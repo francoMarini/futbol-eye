@@ -28,6 +28,8 @@ BgrColor = tuple[Channel, Channel, Channel]
 # User-writable default; the container stack overrides it with /data and /models via env.
 _CACHE_ROOT = Path.home() / ".cache" / "futbol-eye"
 
+DetectorSource = Literal["hub", "coco"]
+
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -265,15 +267,15 @@ class ModelsConfig(_Frozen):
     )
     detector_revision: str | None = Field(default=None, description="Pinned detector revision.")
     detector_file: str = Field(
-        default="detector.pt",
-        description="Detector weights file in the repo.",
+        default="best.pt",
+        description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
     pitch_repo: str = Field(
         default="futbol-eye/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
     pitch_revision: str | None = Field(default=None, description="Pinned pitch model revision.")
-    pitch_file: str = Field(default="pitch.pt", description="Pitch weights file in the repo.")
+    pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(
         default="google/siglip-base-patch16-224",
         description="SigLIP HF repo.",
@@ -285,7 +287,14 @@ class ModelsConfig(_Frozen):
     cache_dir: Path = Field(
         default=_CACHE_ROOT / "models", description="Local model cache directory."
     )
-    detector_source: Literal["hub", "coco"] = Field(
+    coco_detector_file: str = Field(
+        default="yolo26n.pt",
+        description=(
+            "COCO-pretrained Ultralytics weights used when detector_source is coco; "
+            "Ultralytics fetches them by name."
+        ),
+    )
+    detector_source: DetectorSource = Field(
         default="hub",
         description="Where detector weights come from: published hub or COCO fallback.",
     )
