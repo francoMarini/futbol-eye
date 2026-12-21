@@ -278,7 +278,10 @@ class ModelsConfig(_Frozen):
         default="google/siglip-base-patch16-224",
         description="SigLIP HF repo.",
     )
-    siglip_revision: str | None = Field(default=None, description="Pinned SigLIP revision.")
+    siglip_revision: str | None = Field(
+        default="7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed",
+        description="Pinned SigLIP commit SHA (public third-party model, read 2026-12-21).",
+    )
     cache_dir: Path = Field(
         default=_CACHE_ROOT / "models", description="Local model cache directory."
     )

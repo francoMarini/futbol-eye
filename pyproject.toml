@@ -130,6 +130,10 @@ omit = [
     "*/futbol_eye/pitch/ultralytics_keypoints.py",
     # reason: ByteTrack adapter over the trackers package, needs the ml extra; covered by tests/integration.
     "*/futbol_eye/tracking/bytetrack.py",
+    # reason: SigLIP embedder adapter, needs the ml extra (torch, transformers) and model weights; covered by tests/integration.
+    "*/futbol_eye/teams/siglip.py",
+    # reason: UMAP reducer adapter, needs the ml extra (umap-learn); covered by tests/integration.
+    "*/futbol_eye/teams/umap_reducer.py",
 ]
 
 [tool.coverage.report]

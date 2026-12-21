@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -133,3 +134,9 @@ def test_missing_config_file_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(missing))
     with pytest.raises(FileNotFoundError, match=r"nope\.yaml"):
         Settings()
+
+
+def test_siglip_revision_is_pinned_to_a_commit_sha() -> None:
+    revision = Settings().models.siglip_revision
+    assert revision is not None
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
