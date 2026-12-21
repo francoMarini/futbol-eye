@@ -160,7 +160,7 @@ def evaluate(
 
 
 @app.command()
-def publish(
+def publish(  # noqa: PLR0913, PLR0917 - one CLI option per parameter
     config: ConfigOpt,
     folder: Annotated[Path, typer.Option("--folder", help="Folder with weights and metrics.")],
     yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
@@ -170,6 +170,9 @@ def publish(
     wandb_url: Annotated[
         str, typer.Option("--wandb-url", help="W&B run URL for the model card.")
     ] = "",
+    repo_id: Annotated[
+        str | None, typer.Option("--repo-id", help="Hub repo ID. Default: hf_repo of the config.")
+    ] = None,
 ) -> None:
     """Write the model card and upload the folder to the Hugging Face Hub after confirmation."""
     cfg = _load_cfg(config)
@@ -195,5 +198,5 @@ def publish(
         readme.write_text(card, encoding="utf-8")
         return True
 
-    sha = run_publish(folder, cfg.hf_repo, HfHubClient(), confirm_and_write)
+    sha = run_publish(folder, repo_id or cfg.hf_repo, HfHubClient(), confirm_and_write)
     typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")

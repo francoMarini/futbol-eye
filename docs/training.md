@@ -1,6 +1,6 @@
 # Training guide
 
-This guide walks you through training the two FutbolEye models on Google Colab's free T4 GPU and publishing them to the Hugging Face Hub. You do not need ML experience. You follow the steps and run the cells in `notebooks/train_colab.ipynb`.
+This guide takes you through training the two FutbolEye models on Google Colab's free T4 GPU and publishing them to the Hugging Face Hub. You do not need ML experience. You follow the steps and run the cells in `notebooks/train_colab.ipynb`.
 
 [Open the notebook in Colab](https://colab.research.google.com/github/francoMarini/futbol-eye/blob/main/notebooks/train_colab.ipynb)
 
@@ -12,15 +12,15 @@ Everything here is free and needs no credit card.
 
 ### 1. Create the accounts and tokens
 
-You need three accounts. Keep each token somewhere safe until step 3, and never paste a token into the repository, the notebook or a chat.
+You need three accounts. Keep each token somewhere safe until step 3. Never paste a token into the repository, the notebook or a chat.
 
 1. Roboflow: sign up at https://roboflow.com. Open your workspace, go to Settings, then API Keys (the "Roboflow API" page), and copy the private API key. It downloads the datasets.
-2. Weights & Biases (W&B): sign up at https://wandb.ai. Your key is on https://wandb.ai/authorize. It records the training curves.
+2. Weights & Biases (W&B): sign up at https://wandb.ai. Your key is on https://wandb.ai/authorize. It records the training curves. This account is optional: without the `WANDB_API_KEY` secret, the notebook turns W&B logging off, and the model cards then have no curves to link.
 3. Hugging Face: sign up at https://huggingface.co. Go to Settings, then Access Tokens (https://huggingface.co/settings/tokens) and create a token with the Write role. It uploads the models.
 
 ### 2. Create the W&B project
 
-In W&B, click "Create new project", name it `futbol-eye` and set its visibility to Public. The configs use this project name, and a public project lets readers open the training curves linked from the model cards.
+In W&B, click "Create new project", name it `futbol-eye` and set its visibility to Public. The configs use this name, and a public project lets readers open the curves linked from the model cards.
 
 ### 3. Add the Colab Secrets
 
@@ -36,11 +36,9 @@ For each one, switch on the "Notebook access" toggle. Without it the notebook ca
 
 In Colab, open Runtime, then Change runtime type, select T4 GPU and save. The notebook's first cell checks this and shows the GPU table.
 
-### 5. Point the configs at your Hugging Face account
+### 5. Know your Hugging Face username
 
-`configs/train/detect.yaml` and `configs/train/pitch.yaml` currently say `hf_repo: futbol-eye/detector` and `hf_repo: futbol-eye/pitch-keypoints`. The first part is the Hub namespace, which must be your own username (or an organization you own), because you can only upload to your own namespace. The command line has no option to override it.
-
-Edit both files so they read `<your-username>/detector` and `<your-username>/pitch-keypoints`, and commit the change to `main`. The notebook clones the repository at the tag `train-v1`, and that tag is created after the milestone is merged, so do this edit before the tag is created. If the tag already exists, move it to the commit with your edit.
+The models are uploaded to your own Hugging Face namespace, as `<your-username>/detector` and `<your-username>/pitch-keypoints`. You type your username once, in the `HF_USER` cell of the Evaluate & publish section. The configs and the tag need no edit.
 
 ## Running the notebook
 
@@ -57,19 +55,19 @@ Everything that matters is saved on Google Drive under `MyDrive/futbol-eye`: `ru
 
 ## After a disconnect
 
-Colab disconnects idle or long sessions, and sometimes without warning. Nothing is lost. Reconnect, then run the same section again from its first cell. The training command finds the last checkpoint on Drive and resumes, and it continues the same W&B run. If the training had already finished, it prints the existing weights and stops.
+Colab disconnects idle or long sessions, sometimes without warning. Reconnect, then run the same section again from its first cell. The training command finds the last checkpoint on Drive and resumes, and it continues the same W&B run. If the training had already finished, it prints the existing weights and stops.
 
 Do not change the paths between attempts. A resume reads the dataset from the exact path used by the first run, which is why the dataset is stored on Drive too.
 
 ## Free-tier limits
 
-Colab's free tier gives no guarantee. A T4 is usually available but not always, a session lasts at most roughly 12 hours and usually less, idle sessions are cut, and heavy use leads to a temporary cool-down of up to a day or more before you get a GPU again. If you hit the usage limit, wait and resume later; the checkpoints on Drive make that safe. Keep the browser tab open while training runs, and check on it now and then.
+Colab's free tier gives no guarantee. A T4 is usually available but not always, a session lasts at most roughly 12 hours and often less, idle sessions are cut, and heavy use can lock you out of GPUs for a day or more. After a lockout, wait and resume later. The checkpoints on Drive make that safe. Keep the browser tab open while training runs and check on it now and then.
 
 ## Evaluate and publish
 
-In `## Evaluate & publish`, paste the URL of each W&B run into the two `WANDB_URL_*` variables first. Open the run in W&B and copy the address from the browser.
+In `## Evaluate & publish`, type your Hugging Face username in `HF_USER` and paste the URL of each W&B run into the two `WANDB_URL_*` variables. You get a run URL by opening the run in W&B and copying the address from the browser. The cell stops with an error while `HF_USER` is empty.
 
-The publish cells ask you to type `y` before anything is uploaded, once per model. The command writes the model card into the publish folder, then uploads. This is on purpose, so you confirm each upload yourself.
+Each publish cell asks `Publish <repo> to Hugging Face? This repo is public. [y/N]` and waits for you. Type `y` and press Enter to upload. Anything else cancels. The cell then writes the model card into the publish folder and uploads it. You confirm each of the two uploads yourself.
 
 ## Where to find the results
 
@@ -93,5 +91,6 @@ Send these five items:
 
 - `SecretNotFoundError` or "X is not set": the secret name has a typo or "Notebook access" is off. Fix it in the Secrets panel and run the environment cell again.
 - "Remote branch train-v1 not found": the tag does not exist yet. Ask the maintainer to create it.
+- "publish failed (exit 2)": read the error printed above it. A missing `HF_TOKEN` or a wrong folder are the usual causes.
 - Out of memory during training: restart the runtime (Runtime, then Restart session) and run the section again. It resumes.
 - Roboflow download errors: check that the key is the private API key and that you are online, then run the cell again.

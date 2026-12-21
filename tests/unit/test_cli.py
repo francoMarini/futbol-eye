@@ -219,9 +219,11 @@ def test_evaluate_pitch_summary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 class _Client:
     def __init__(self) -> None:
         self.uploads: list[Path] = []
+        self.repo_ids: list[str] = []
 
     def upload_folder(self, repo_id: str, folder: Path, commit_message: str) -> str:
         self.uploads.append(folder)
+        self.repo_ids.append(repo_id)
         return "abc123"
 
 
@@ -258,6 +260,17 @@ def test_publish_yes_calls_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     assert client.uploads == [folder]
     assert "abc123" in result.stdout
     assert (folder / "README.md").read_text().strip() != ""
+
+
+def test_publish_repo_id_overrides_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder, client = _publish_setup(monkeypatch, tmp_path)
+    cfg_path = _write_cfg(tmp_path)
+    base = ["publish", "--config", str(cfg_path), "--folder", str(folder), "--yes"]
+    assert CliRunner().invoke(app, base).exit_code == 0
+    result = CliRunner().invoke(app, [*base, "--repo-id", "someone/detector"])
+    assert result.exit_code == 0, result.output
+    assert client.repo_ids[1] == "someone/detector"
+    assert client.repo_ids[0] != "someone/detector"
 
 
 def test_publish_missing_hf_token_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
