@@ -63,3 +63,21 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           if-no-files-found: ignore
+
+  # Colab runs Python 3.13 while development and the Docker image stay on 3.12 (.python-version).
+  # This job keeps the package honest on the newer interpreter the training notebook uses.
+  test-py313:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: uv sync --locked
+      - run: uv run python -c "import sys; assert sys.version_info[:2] == (3, 13), sys.version"
+      - run: make test
+        env:
+          FUTBOL_EYE_REQUIRE_FFMPEG: "1"
