@@ -18,7 +18,7 @@ from tests.unit.fakes import FakeDetector, FakeEmbedder, FakeKeypointDetector, F
 
 from futbol_eye.config import PipelineConfig, PitchConfig
 from futbol_eye.domain.types import Detections, FloatArray, HomographyStatus, Role, Tracks
-from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip, pitch_model
+from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip, outputs, pitch_model
 from futbol_eye.pitch.protocols import KeypointDetector, NullKeypointDetector
 from futbol_eye.render.schemas import RadarDoc, StatsDoc
 from futbol_eye.teams.pca_reducer import PcaReducer
@@ -178,6 +178,32 @@ def _run(
     return analyze_clip(video, out, components, cfg or PipelineConfig(), progress)
 
 
+@dataclass(frozen=True)
+class _DrawCall:
+    roles: dict[int, Role]
+    speeds: dict[int, float]
+
+
+def _spy_draw_frame(monkeypatch: pytest.MonkeyPatch) -> list[_DrawCall]:
+    """Record the per-frame roles and speed labels that pass 2 hands to `draw_frame`."""
+    calls: list[_DrawCall] = []
+    real = outputs.draw_frame
+
+    def spy(
+        frame: np.ndarray,
+        tracks: Tracks,
+        teams: object,
+        speeds_kmh: dict[int, float],
+        *rest: object,
+    ) -> np.ndarray:
+        roles = dict(zip(tracks.track_ids.tolist(), tracks.roles, strict=True))
+        calls.append(_DrawCall(roles=roles, speeds=dict(speeds_kmh)))
+        return real(frame, tracks, teams, speeds_kmh, *rest)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(outputs, "draw_frame", spy)
+    return calls
+
+
 def _radar(result: ClipResult) -> RadarDoc:
     return RadarDoc.model_validate_json(result.radar.read_text())
 
@@ -233,6 +259,36 @@ def test_progress_monotonic_ends_at_one(tmp_path: Path) -> None:
     # Every stage reports: pass 1 ends at 0.6, team fitting at 0.7, post-processing at 0.75.
     for mark in (0.6, 0.7, 0.75):
         assert any(v == pytest.approx(mark) for v in seen)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_role_flicker_keeps_majority_role_and_team(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flip = 7
+    base = _tracks_script(PEOPLE)
+
+    def script(i: int) -> Tracks:
+        tracks = base(i)
+        if i != flip:
+            return tracks
+        roles = tuple(
+            Role.REFEREE if t == 1 else r
+            for t, r in zip(tracks.track_ids, tracks.roles, strict=True)
+        )
+        return replace(tracks, roles=roles)
+
+    calls = _spy_draw_frame(monkeypatch)
+    result = _run(tmp_path, _components(tracker=FakeTracker(script)))
+
+    frames = _radar(result).frames
+    player = {p.id: p for p in frames[flip].players}[1]
+    assert player.role is Role.PLAYER
+    assert player.team is not None
+    assert player.team == {p.id: p for p in frames[0].players}[1].team
+    assert len(calls) == N_FRAMES
+    assert calls[flip].roles[1] is Role.PLAYER
+    assert calls[flip].roles[6] is Role.REFEREE
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
