@@ -1,5 +1,6 @@
 """Typed configuration. Every threshold of the pipeline lives here."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -13,7 +14,12 @@ from pydantic import (
     PositiveInt,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
 
 Channel = Annotated[int, Field(ge=0, le=255)]
 BgrColor = tuple[Channel, Channel, Channel]
@@ -265,7 +271,17 @@ class StorageConfig(_Frozen):
 
 
 class Settings(BaseSettings):
-    """Top-level settings; override with FUTBOL_EYE_<GROUP>__<GROUP>__<FIELD>."""
+    """Top-level settings.
+
+    Precedence, highest first: init arguments, environment variables
+    (`FUTBOL_EYE_<GROUP>__<FIELD>`, nested groups joined by `__`), the optional YAML file named
+    by `FUTBOL_EYE_CONFIG_FILE`, then the defaults.
+
+    Caveats of pydantic-settings: an environment variable with a misspelled *group* name
+    (for example `FUTBOL_EYE_PIPELIN__...`) is silently ignored, while unknown fields inside a
+    known group are rejected. Do not mix a whole-group JSON variable with per-field variables for
+    the same group.
+    """
 
     model_config = SettingsConfigDict(
         env_prefix="FUTBOL_EYE_", env_nested_delimiter="__", frozen=True
@@ -276,6 +292,22 @@ class Settings(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     queue: QueueConfig = Field(default_factory=QueueConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        yaml_file = os.environ.get("FUTBOL_EYE_CONFIG_FILE") or None
+        return (
+            init_settings,
+            env_settings,
+            YamlConfigSettingsSource(settings_cls, yaml_file=yaml_file),
+        )
 
 
 @lru_cache(maxsize=1)

@@ -1,0 +1,100 @@
+# Pipeline defaults. Point FUTBOL_EYE_CONFIG_FILE at a copy to override them;
+# environment variables (FUTBOL_EYE_PIPELINE__<GROUP>__<FIELD>) still win over this file.
+pipeline:
+  detection:
+    # Detector input size in pixels.
+    imgsz: 1280
+    # Detector confidence threshold.
+    conf: 0.1
+  tracking:
+    # ByteTrack: confidence above which a detection is 'high'.
+    high_conf_det_threshold: 0.6
+    # ByteTrack: minimum confidence of a 'low' detection.
+    low_conf_det_threshold: 0.1
+    # ByteTrack: confidence needed to start a new track.
+    track_activation_threshold: 0.7
+    # Seconds a lost track is kept before removal.
+    lost_track_buffer_s: 1.0
+    # ByteTrack: minimum IoU to associate a detection.
+    minimum_iou_threshold: 0.1
+  teams:
+    # Number of KMeans clusters (teams).
+    n_teams: 2
+    # Crops sampled per track for embedding.
+    crops_per_track: 5
+    # Random seed for sampling, UMAP and KMeans.
+    seed: 0
+    # Fraction of the box trimmed on each side to isolate torso.
+    torso_inset_fraction: 0.2
+    # UMAP output dimensions.
+    umap_n_components: 3
+    # Crops per embedding batch.
+    embed_batch_size: 32
+  ball:
+    # Longest ball gap interpolated, s.
+    max_gap_s: 1.0
+    # Fastest plausible ball speed, km/h.
+    max_speed_kmh: 162.0
+    # Largest frame-to-frame ball jump as a fraction of the frame diagonal.
+    max_jump_frame_diag_fraction: 0.25
+  pitch:
+    # Pitch length, m (FIFA).
+    length_m: 105.0
+    # Pitch width, m (FIFA).
+    width_m: 68.0
+    # Pitch keypoint model input size, px.
+    keypoint_imgsz: 640
+    # Minimum keypoints for a homography.
+    min_points: 4
+    # Minimum keypoint confidence.
+    keypoint_conf: 0.5
+    # RANSAC reprojection threshold in pitch metres.
+    ransac_reproj_threshold_m: 1.0
+    # Maximum RMS reprojection error to accept a homography, m.
+    max_rms_error_m: 2.0
+    # Minimum RANSAC inliers to accept.
+    min_inliers: 4
+    # Seconds the last good homography is held when detection fails.
+    hold_s: 0.5
+    # One Euro filter min cutoff, Hz.
+    one_euro_min_cutoff: 1.0
+    # One Euro filter speed coefficient.
+    one_euro_beta: 0.05
+    # One Euro filter derivative cutoff, Hz.
+    one_euro_d_cutoff: 1.0
+    # Histogram distance above which a scene cut is declared.
+    scene_cut_threshold: 0.5
+  metrics:
+    # Speed smoothing window, s.
+    speed_window_s: 1.0
+    # Track age before speed is shown, s.
+    min_track_age_s: 1.0
+    # Fastest plausible player speed, km/h.
+    max_speed_kmh: 38.0
+    # Player-ball distance for possession on a reliable pitch, m.
+    possession_radius_m: 1.5
+    # Possession radius in player box heights when no homography, box heights.
+    possession_radius_box_heights: 1.0
+    # Minimum visible time for a track to appear in the summary, s.
+    summary_min_visible_s: 3.0
+    # Heatmap resolution (x_bins, y_bins).
+    heatmap_bins: [52, 34]
+    # Heatmap Gaussian sigma, bins.
+    heatmap_sigma: 1.5
+  render:
+    # BGR colours of team 0 and team 1.
+    team_colors_bgr: [[255, 140, 0], [0, 0, 220]]
+    # BGR colour of referees.
+    referee_color_bgr: [0, 215, 255]
+    # BGR colour of the ball.
+    ball_color_bgr: [255, 255, 255]
+    # Ball trail length, s.
+    trail_length_s: 1.0
+    # OpenCV label font scale.
+    label_font_scale: 0.5
+    # Possession bar height as a fraction of frame height.
+    possession_bar_height_fraction: 0.04
+  # Frame height used for processing, px.
+  processing_height: 720
+  # Share of frames with reliable homography needed for demo.
+  demo_min_reliable_share: 0.6
