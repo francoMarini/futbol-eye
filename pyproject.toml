@@ -91,6 +91,11 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not integration and not e2e and not space' --strict-markers"
+filterwarnings = [
+    # Third-party: typer still imports click helpers deprecated in click 8.2+.
+    "ignore:'click.utils.get_binary_stream' is deprecated:DeprecationWarning:typer",
+    "ignore:'click.utils.get_text_stream' is deprecated:DeprecationWarning:typer",
+]
 markers = [
     "integration: needs the ml extra, runs inside the Docker image",
     "e2e: runs against the docker compose stack",
