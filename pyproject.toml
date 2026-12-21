@@ -120,6 +120,8 @@ omit = [
     "*/futbol_eye/training/roboflow_adapter.py",
     # reason: Ultralytics training adapter, needs the train extra and a GPU; exercised on Colab.
     "*/futbol_eye/training/train.py",
+    # reason: Ultralytics evaluation adapter, needs the train extra and trained weights; run on Colab.
+    "*/futbol_eye/training/evaluate.py",
 ]
 
 [tool.coverage.report]
