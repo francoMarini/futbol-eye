@@ -90,7 +90,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not integration and not e2e and not space' --strict-markers"
+addopts = "-m 'not integration and not e2e and not space' --strict-markers --import-mode=importlib"
 filterwarnings = [
     # Third-party: typer still imports click helpers deprecated in click 8.2+.
     "ignore:'click.utils.get_binary_stream' is deprecated:DeprecationWarning:typer",
