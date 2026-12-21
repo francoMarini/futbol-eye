@@ -87,7 +87,7 @@ files = ["src/futbol_eye"]
 
 [[tool.mypy.overrides]]
 # Adapter packages ship without complete type information.
-module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*", "torch.*"]
+module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*", "torch.*", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -122,6 +122,8 @@ omit = [
     "*/futbol_eye/training/train.py",
     # reason: Ultralytics evaluation adapter, needs the train extra and trained weights; run on Colab.
     "*/futbol_eye/training/evaluate.py",
+    # reason: Hugging Face Hub adapter, needs the train extra and HF_TOKEN; run by the owner.
+    "*/futbol_eye/training/hub_adapter.py",
 ]
 
 [tool.coverage.report]
