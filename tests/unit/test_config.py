@@ -91,3 +91,26 @@ def test_rejects_detection_conf_above_low_conf_threshold() -> None:
             detection=DetectionConfig(conf=0.3),
             tracking=TrackingConfig(low_conf_det_threshold=0.1),
         )
+
+
+def test_yaml_file_overrides_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("pipeline:\n  metrics:\n    max_speed_kmh: 41\n")
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(cfg))
+    assert Settings().pipeline.metrics.max_speed_kmh == 41.0
+    assert Settings().pipeline.metrics.speed_window_s == 1.0
+
+
+def test_env_overrides_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("pipeline:\n  metrics:\n    max_speed_kmh: 41\n")
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("FUTBOL_EYE_PIPELINE__METRICS__MAX_SPEED_KMH", "42")
+    assert Settings().pipeline.metrics.max_speed_kmh == 42.0
+
+
+def test_configs_pipeline_yaml_equals_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = Path(__file__).parents[2] / "configs" / "pipeline.yaml"
+    assert path.is_file()
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(path))
+    assert Settings().pipeline == PipelineConfig()
