@@ -7,8 +7,10 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from futbol_eye import __version__
+from futbol_eye import __version__, components
 from futbol_eye.cli import app
+from futbol_eye.io.video import InvalidVideoError
+from futbol_eye.pipeline import ClipResult
 from futbol_eye.training.metrics import (
     ClassMetrics,
     DetectionMetrics,
@@ -446,3 +448,70 @@ def test_train_relative_runs_root_reaches_adapter_absolute(
     runs_root = calls.train[0][2]
     assert runs_root.is_absolute()
     assert runs_root == (tmp_path / "runs").resolve()
+
+
+# --- analyze ---------------------------------------------------------------------------
+
+
+def _patch_pipeline(monkeypatch: pytest.MonkeyPatch, analyze: Any) -> list[Any]:
+    built: list[Any] = []
+
+    def fake_build(settings: Any) -> str:
+        built.append(settings)
+        return "components"
+
+    monkeypatch.setattr(components, "build_components", fake_build)
+    monkeypatch.setattr("futbol_eye.pipeline.analyze_clip", analyze)
+    return built
+
+
+def test_analyze_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    out = tmp_path / "nested" / "out"
+    calls: list[tuple[Any, ...]] = []
+
+    def fake_analyze(vid: Path, out_dir: Path, comps: Any, cfg: Any, **_: Any) -> ClipResult:
+        calls.append((vid, out_dir, comps, cfg, out_dir.is_dir()))
+        return ClipResult(
+            annotated=out_dir / "annotated.mp4",
+            radar=out_dir / "radar.json",
+            stats=out_dir / "stats.json",
+            heatmap=out_dir / "heatmap.png",
+            processing_seconds=12.5,
+            reliable_homography_share=0.8,
+        )
+
+    built = _patch_pipeline(monkeypatch, fake_analyze)
+    result = CliRunner().invoke(app, ["analyze", str(video), "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert len(built) == 1
+    assert calls[0][0] == video.resolve()
+    assert calls[0][1] == out.resolve()
+    assert calls[0][2] == "components"
+    assert calls[0][4] is True
+    for name in ("annotated.mp4", "radar.json", "stats.json", "heatmap.png"):
+        assert str(out.resolve() / name) in result.stdout
+    assert "12.5" in result.stdout
+    assert "80" in result.stdout
+
+
+def test_analyze_invalid_video_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+
+    def fake_analyze(*_: Any, **__: Any) -> None:
+        raise InvalidVideoError("cannot open video")
+
+    _patch_pipeline(monkeypatch, fake_analyze)
+    result = CliRunner().invoke(app, ["analyze", str(video), "--out", str(tmp_path / "o")])
+    assert result.exit_code == 2
+    assert "error: cannot open video" in result.output
+
+
+def test_analyze_missing_video_exits_2(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        app, ["analyze", str(tmp_path / "nope.mp4"), "--out", str(tmp_path / "o")]
+    )
+    assert result.exit_code == 2
+    assert "error:" in result.output
