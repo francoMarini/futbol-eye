@@ -19,6 +19,10 @@ Channel = Annotated[int, Field(ge=0, le=255)]
 BgrColor = tuple[Channel, Channel, Channel]
 
 
+# User-writable default; the container stack overrides it with /data and /models via env.
+_CACHE_ROOT = Path.home() / ".cache" / "futbol-eye"
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -26,10 +30,6 @@ class _Frozen(BaseModel):
 class DetectionConfig(_Frozen):
     imgsz: PositiveInt = Field(default=1280, description="Detector input size in pixels.")
     conf: float = Field(default=0.1, ge=0, le=1, description="Detector confidence threshold.")
-    keypoint_imgsz: PositiveInt = Field(
-        default=640,
-        description="Pitch keypoint model input size, px.",
-    )
 
 
 class TrackingConfig(_Frozen):
@@ -77,13 +77,13 @@ class TeamsConfig(_Frozen):
 
 
 class BallConfig(_Frozen):
-    max_gap_seconds: PositiveFloat = Field(
+    max_gap_s: PositiveFloat = Field(
         default=1.0,
         description="Longest ball gap interpolated, s.",
     )
-    max_speed_mps: PositiveFloat = Field(
-        default=45.0,
-        description="Fastest plausible ball speed, m/s.",
+    max_speed_kmh: PositiveFloat = Field(
+        default=162.0,
+        description="Fastest plausible ball speed, km/h.",
     )
     max_jump_frame_diag_fraction: PositiveFloat = Field(
         default=0.25,
@@ -94,6 +94,10 @@ class BallConfig(_Frozen):
 class PitchConfig(_Frozen):
     length_m: PositiveFloat = Field(default=105.0, description="Pitch length, m (FIFA).")
     width_m: PositiveFloat = Field(default=68.0, description="Pitch width, m (FIFA).")
+    keypoint_imgsz: PositiveInt = Field(
+        default=640,
+        description="Pitch keypoint model input size, px.",
+    )
     min_points: PositiveInt = Field(default=4, description="Minimum keypoints for a homography.")
     keypoint_conf: float = Field(
         default=0.5,
@@ -108,7 +112,7 @@ class PitchConfig(_Frozen):
         default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
     )
     min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
-    hold_seconds: PositiveFloat = Field(
+    hold_s: PositiveFloat = Field(
         default=0.5, description="Seconds the last good homography is held when detection fails."
     )
     one_euro_min_cutoff: PositiveFloat = Field(
@@ -232,7 +236,9 @@ class ModelsConfig(_Frozen):
         description="SigLIP HF repo.",
     )
     siglip_revision: str | None = Field(default=None, description="Pinned SigLIP revision.")
-    cache_dir: Path = Field(default=Path("/models"), description="Local model cache directory.")
+    cache_dir: Path = Field(
+        default=_CACHE_ROOT / "models", description="Local model cache directory."
+    )
     detector_source: Literal["hub", "coco"] = Field(
         default="hub",
         description="Where detector weights come from: published hub or COCO fallback.",
@@ -241,7 +247,7 @@ class ModelsConfig(_Frozen):
 
 class ApiConfig(_Frozen):
     max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MB.")
-    max_clip_seconds: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
+    max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
     max_input_height: PositiveInt = Field(default=1080, description="Tallest accepted input, px.")
 
 
@@ -255,7 +261,7 @@ class QueueConfig(_Frozen):
 
 
 class StorageConfig(_Frozen):
-    root: Path = Field(default=Path("/data"), description="Root directory of job artifacts.")
+    root: Path = Field(default=_CACHE_ROOT / "data", description="Root directory of job artifacts.")
 
 
 class Settings(BaseSettings):
