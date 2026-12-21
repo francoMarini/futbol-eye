@@ -118,6 +118,8 @@ source = ["futbol_eye"]
 omit = [
     # reason: Roboflow SDK adapter, needs the train extra and an API key; exercised on Colab.
     "*/futbol_eye/training/roboflow_adapter.py",
+    # reason: Ultralytics training adapter, needs the train extra and a GPU; exercised on Colab.
+    "*/futbol_eye/training/train.py",
 ]
 
 [tool.coverage.report]
