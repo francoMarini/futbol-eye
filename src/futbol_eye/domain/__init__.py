@@ -2,6 +2,7 @@
 
 from futbol_eye.domain.timing import check_fps
 from futbol_eye.domain.types import (
+    XY_DIMS,
     Detections,
     FloatArray,
     HomographyStatus,
@@ -13,6 +14,7 @@ from futbol_eye.domain.types import (
 )
 
 __all__ = [
+    "XY_DIMS",
     "Detections",
     "FloatArray",
     "HomographyStatus",

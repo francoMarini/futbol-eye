@@ -27,10 +27,9 @@ from numpy.typing import NDArray
 
 from futbol_eye.config import MetricsConfig
 from futbol_eye.domain.timing import check_fps
-from futbol_eye.domain.types import FloatArray, IntArray
+from futbol_eye.domain.types import XY_DIMS, FloatArray, IntArray
 
 _KMH_PER_MS = 3.6
-_XY = 2
 # Absorbs float error in seconds * fps (for example 1.0 * 29.97).
 _FRAME_EPS = 1e-9
 # Rounds window_s * fps to the nearest whole frame.
@@ -66,7 +65,7 @@ class TrackSeries:
         )
         if frames.ndim != 1:
             raise ValueError(f"frames must be 1-D, got shape {frames.shape}")
-        if xy.shape != (n, _XY):
+        if xy.shape != (n, XY_DIMS):
             raise ValueError(f"pitch_xy must have shape ({n}, 2), got {xy.shape}")
         if reliable.shape != (n,) or edge.shape != (n,) or cut.shape != (n,):
             raise ValueError(f"reliable, touches_edge and scene_cut must have shape ({n},)")
@@ -136,7 +135,7 @@ def _dense(
     first = int(series.frames[0])
     size = int(series.frames[-1]) - first + 1
     idx = series.frames - first
-    xy = np.full((size, _XY), np.nan)
+    xy = np.full((size, XY_DIMS), np.nan)
     ok = np.zeros(size, dtype=np.bool_)
     cut = np.zeros(size, dtype=np.bool_)
     ok[idx] = usable
@@ -195,20 +194,31 @@ def speeds_kmh(series: TrackSeries, fps: float, cfg: MetricsConfig) -> FloatArra
     return speed
 
 
-def distance_m(series: TrackSeries, fps: float, cfg: MetricsConfig) -> float:
-    """Distance covered in metres, on positions smoothed within clean segments.
+def measured_distance_m(series: TrackSeries, fps: float, cfg: MetricsConfig) -> float | None:
+    """Distance covered in metres, or None when no step could be counted.
 
-    Only steps between consecutive frames whose two endpoints both have a reliable pitch
-    position count, and no step spans a gap or a scene cut. A step implying more than
-    `cfg.max_speed_kmh` on the smoothed positions is a glitch guard: it is excluded from the
-    sum, never replaced by a zero-speed step.
+    Positions are smoothed within clean segments. Only steps between consecutive frames whose
+    two endpoints both have a reliable pitch position count, and no step spans a gap or a scene
+    cut. A step implying more than `cfg.max_speed_kmh` on the smoothed positions is a glitch
+    guard: it is excluded from the sum, never replaced by a zero-speed step. None means nothing
+    was measurable (hide, never zero); 0.0 means steps were counted and the track did not move.
     """
     check_fps(fps)
-    if len(series) < _XY:
-        return 0.0
+    if len(series) < XY_DIMS:
+        return None
     xy, ok, cut = _dense(series, _usable(series))
     smoothed = smooth_positions(xy, fps, cfg.speed_window_s, breaks=cut)
     both = ok[:-1] & ok[1:] & ~cut[1:]
     length = np.linalg.norm(np.where(both[:, None], smoothed[1:] - smoothed[:-1], 0.0), axis=1)
-    plausible = length * fps * _KMH_PER_MS <= cfg.max_speed_kmh
-    return float(length[both & plausible].sum())
+    counted = both & (length * fps * _KMH_PER_MS <= cfg.max_speed_kmh)
+    if not counted.any():
+        return None
+    return float(length[counted].sum())
+
+
+def distance_m(series: TrackSeries, fps: float, cfg: MetricsConfig) -> float:
+    """Distance covered in metres; 0.0 when nothing was measurable.
+
+    See `measured_distance_m`, which tells "not measurable" (None) from "did not move" (0.0).
+    """
+    return measured_distance_m(series, fps, cfg) or 0.0

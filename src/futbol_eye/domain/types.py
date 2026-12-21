@@ -16,6 +16,10 @@ _BOX_COORDS = 4
 _BOX_NDIM = 2
 
 
+# Number of coordinates in a 2-D position (x, y).
+XY_DIMS = 2
+
+
 class Role(StrEnum):
     BALL = "ball"
     GOALKEEPER = "goalkeeper"

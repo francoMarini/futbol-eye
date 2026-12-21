@@ -6,10 +6,8 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 
 from futbol_eye.config import MetricsConfig
-from futbol_eye.domain.types import FloatArray
+from futbol_eye.domain.types import XY_DIMS, FloatArray
 from futbol_eye.pitch.model import PitchModel
-
-_XY = 2
 
 
 def team_heatmap(points_m: FloatArray, pitch: PitchModel, cfg: MetricsConfig) -> FloatArray:
@@ -21,7 +19,7 @@ def team_heatmap(points_m: FloatArray, pitch: PitchModel, cfg: MetricsConfig) ->
     gives all zeros (never NaN).
     """
     bins_x, bins_y = cfg.heatmap_bins
-    pts = np.asarray(points_m, dtype=np.float64).reshape(-1, _XY)
+    pts = np.asarray(points_m, dtype=np.float64).reshape(-1, XY_DIMS)
     inside = (
         np.isfinite(pts).all(axis=1)
         & (pts[:, 0] >= 0.0)

@@ -4,7 +4,7 @@ import pytest
 from futbol_eye.config import MetricsConfig
 from futbol_eye.domain.types import Role
 from futbol_eye.metrics.kinematics import TrackSeries
-from futbol_eye.metrics.summary import build_clip_stats
+from futbol_eye.metrics.summary import TrackStats, build_clip_stats
 
 CFG = MetricsConfig()
 FPS = 25.0
@@ -88,3 +88,41 @@ def test_single_sample_track_has_no_distance() -> None:
     cfg = MetricsConfig(summary_min_visible_s=0.01)
     stats = build_clip_stats({1: _track(1)}, {1: 0}, {1: Role.PLAYER}, [], FPS, cfg)
     assert stats.tracks[0].distance_m is None
+
+
+def _stats_for(series: TrackSeries) -> TrackStats:
+    stats = build_clip_stats({1: series}, {1: 0}, {1: Role.PLAYER}, [], FPS, CFG)
+    return stats.tracks[0]
+
+
+def _sparse(frames: list[int], reliable: list[bool], cut: list[bool] | None = None) -> TrackSeries:
+    n = len(frames)
+    return TrackSeries(
+        frames=np.array(frames, dtype=np.int64),
+        pitch_xy=np.column_stack([10.0 + 0.1 * np.arange(n), np.full(n, 30.0)]),
+        reliable=np.array(reliable),
+        touches_edge=np.zeros(n, dtype=np.bool_),
+        scene_cut=None if cut is None else np.array(cut),
+    )
+
+
+def _long(frames: list[int], reliable: list[bool], cut: list[bool] | None = None) -> TrackSeries:
+    # Pad to 3 s visible with unreliable samples so the track passes the summary filter.
+    pad = _n(3.0)
+    extra = list(range(frames[-1] + 1, frames[-1] + 1 + pad))
+    c = None if cut is None else [*cut, *[False] * pad]
+    return _sparse([*frames, *extra], [*reliable, *[False] * pad], c)
+
+
+def test_distance_none_across_a_gap() -> None:
+    assert _stats_for(_long([0, 5], [True, True])).distance_m is None
+
+
+def test_distance_none_when_cut_between_only_reliable_samples() -> None:
+    row = _stats_for(_long([0, 1], [True, True], cut=[False, True]))
+    assert row.distance_m is None
+
+
+def test_distance_none_when_only_implausible_steps() -> None:
+    row = _stats_for(_track(_n(4), speed_ms=15.0))
+    assert row.distance_m is None
