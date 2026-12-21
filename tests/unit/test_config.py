@@ -25,6 +25,7 @@ def test_defaults_match_spec() -> None:
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.min_points == 4
     assert p.pitch.hold_s == 0.5
+    assert p.pitch.min_homography_det == 1e-12
     assert p.pitch.length_m == 105.0
     assert p.pitch.width_m == 68.0
     assert p.ball.max_gap_s == 1.0

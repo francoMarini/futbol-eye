@@ -118,6 +118,10 @@ class PitchConfig(_Frozen):
         default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
     )
     min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
+    min_homography_det: PositiveFloat = Field(
+        default=1e-12,
+        description="Smallest |det| of the Frobenius-normalised homography; below is degenerate.",
+    )
     hold_s: PositiveFloat = Field(
         default=0.5, description="Seconds the last good homography is held when detection fails."
     )
