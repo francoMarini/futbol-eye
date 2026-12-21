@@ -292,7 +292,8 @@ def test_role_flicker_keeps_majority_role_and_team(
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
-def test_degraded_mode_without_keypoints(tmp_path: Path) -> None:
+def test_degraded_mode_without_keypoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _spy_draw_frame(monkeypatch)
     result = _run(tmp_path, _components(keypoints=NullKeypointDetector()))
 
     radar = _radar(result)
@@ -308,6 +309,9 @@ def test_degraded_mode_without_keypoints(tmp_path: Path) -> None:
     assert all(t.max_speed_kmh is None and t.distance_m is None for t in stats.tracks)
     assert sum(stats.possession.values()) == pytest.approx(1.0)  # pixel-mode possession
     assert result.reliable_homography_share == 0.0
+    # Speeds are hidden on the video too: no frame gets a speed label.
+    assert len(calls) == N_FRAMES
+    assert all(c.speeds == {} for c in calls)
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
