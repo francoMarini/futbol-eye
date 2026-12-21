@@ -262,6 +262,15 @@ def test_cut_starts_a_fresh_walk_with_its_own_outlier_guard() -> None:
     assert np.isfinite(out.image_xy[9:]).all()
 
 
+def test_shot_with_fewer_than_three_samples_is_kept() -> None:
+    # Two inconsistent samples after the cut: impossible to tell which is wrong, so keep both.
+    track = _track(8, {i: (float(i), 0.0) for i in range(8)})
+    track.pitch_xy[6] = (60.0, 0.0)
+    track.pitch_xy[7] = (0.0, 60.0)
+    out = reject_outliers(track, FPS, DIAG, CFG, breaks=_cut_at(8, 6))
+    assert np.isfinite(out.image_xy).all()
+
+
 def test_track_rejects_inconsistent_shapes() -> None:
     with pytest.raises(ValueError, match="pitch_xy"):
         BallTrack(
