@@ -29,9 +29,10 @@ def test_flip_index_mirrors_points() -> None:
         np.testing.assert_allclose(kp[j], (model.length_m - kp[i, 0], kp[i, 1]), atol=1e-9)
 
 
-# Golden table, in metres, written out by hand from the FIFA markings for a
-# 105 x 68 pitch (penalty box 16.5 x 40.32, goal box 5.5 x 18.32, centre circle
-# r = 9.15, penalty spot 11). Row i is the Roboflow keypoint i + 1.
+# Golden table, in metres, written out by hand. The keypoints and their order follow the
+# Roboflow `football-field-detection` layout; the distances are the IFAB Law 1 markings for a
+# 105 x 68 pitch (penalty box 16.5 x 40.32, goal box 5.5 x 18.32, centre circle r = 9.15,
+# penalty spot 11). Row i is the Roboflow keypoint i + 1.
 EXPECTED_KEYPOINTS = np.array(
     [
         [0.0, 0.0],

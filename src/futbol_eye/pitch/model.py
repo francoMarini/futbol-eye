@@ -22,7 +22,6 @@ NUM_KEYPOINTS = 32
 _HALF = 2.0
 
 # 0-based keypoint indices (the Roboflow `football-field-detection` order).
-LEFT_GOAL_LINE_TOP_CORNER = 0
 LEFT_PENALTY_BOX_TOP_GOAL_LINE = 1
 LEFT_PENALTY_BOX_TOP_CORNER = 9
 LEFT_PENALTY_BOX_BOTTOM_CORNER = 12
