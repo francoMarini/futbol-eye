@@ -52,7 +52,7 @@ This plan argues from it and does not repeat its rationale.
 
   | Setting | Default |
   |---|---|
-  | `max_clip_seconds` | 30 |
+  | `max_clip_s` | 30 |
   | `max_input_height` | 1080 |
   | `processing_height` | 720 |
   | detector imgsz | 1280 (YOLO26s) |
@@ -240,21 +240,21 @@ def test_version_is_semver() -> None:
     - `ModelsConfig`: `detector_repo`, `detector_revision`, `detector_file`, `pitch_repo`,
       `pitch_revision`, `pitch_file`, `siglip_repo`, `siglip_revision`, `cache_dir`, and
       `detector_source: Literal["hub","coco"] = "hub"`;
-    - `ApiConfig`: `max_upload_mb`, `max_clip_seconds=30`, `max_input_height=1080`;
+    - `ApiConfig`: `max_upload_mb`, `max_clip_s=30`, `max_input_height=1080`;
     - `QueueConfig`: `redis_url`, `job_timeout_s`, `job_ttl_s=86400`;
     - `StorageConfig`: `root: Path`.
   - `def load_settings() -> Settings` (cached).
   - `def configure_logging(level: str = "INFO", json: bool = True) -> None`, and
-    `def get_logger(name: str) -> structlog.stdlib.BoundLogger`.
+    `def get_logger(name: str) -> structlog.typing.FilteringBoundLogger`.
 
 - [ ] **Step 1: Write failing tests:**
   - `test_defaults_match_spec`, which asserts each default listed in Global Constraints. For
     example:
     - `Settings().pipeline.metrics.max_speed_kmh == 38.0`;
-    - `.pitch.hold_seconds == 0.5`;
+    - `.pitch.hold_s == 0.5`;
     - `.metrics.possession_radius_m == 1.5`;
     - `.metrics.summary_min_visible_s == 3.0`;
-    - `.ball.max_gap_seconds == 1.0`;
+    - `.ball.max_gap_s == 1.0`;
     - `.teams.n_teams == 2`;
     - `.teams.crops_per_track == 5`.
   - `test_env_override_nested` (with `FUTBOL_EYE_PIPELINE__METRICS__MAX_SPEED_KMH=40` →
@@ -419,7 +419,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   `docs/adr/0009-homography-gating-and-smoothing.md`
 
 **Interfaces:**
-- Consumes: `HomographyFit`, `project`, `PitchConfig` (`hold_seconds=0.5`,
+- Consumes: `HomographyFit`, `project`, `PitchConfig` (`hold_s=0.5`,
   `one_euro_min_cutoff`, `one_euro_beta`, `one_euro_d_cutoff`, `scene_cut_threshold`).
 - Produces:
   - `class OneEuroFilter`: `__init__(min_cutoff, beta, d_cutoff)`, `__call__(t: float, x:
@@ -439,7 +439,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   - `test_scene_cut_identical_frames_false`.
   - `test_scene_cut_black_to_white_true`.
   - `test_reliable_fit_gives_reliable_status` (polygon present, 4 × 2).
-  - `test_unreliable_fit_is_held_for_hold_seconds`: at fps 25, frames 1..12 give `HELD` and
+  - `test_unreliable_fit_is_held_for_hold_s`: at fps 25, frames 1..12 give `HELD` and
     frame 13 gives `LOST`.
   - `test_lost_has_no_matrix`.
   - `test_scene_cut_resets_hold_and_filter`: after a cut with no fit, the status is `LOST`
@@ -449,7 +449,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 - [ ] **Step 3: Implement.**
   - On a reliable fit, project the 4 image corners, filter them with One Euro, and recompute
     H from the 4 filtered corners with `cv2.getPerspectiveTransform`.
-  - On an unreliable fit, keep the last state while `t - t_last_good <= hold_seconds`.
+  - On an unreliable fit, keep the last state while `t - t_last_good <= hold_s`.
 - [ ] **Step 4: Run them to make sure they pass.** Write ADR 0009.
 - [ ] **Step 5: Commit.** Message
       `feat(pitch): gate, hold and smooth homography over time with scene-cut reset`.
@@ -461,7 +461,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   `tests/unit/ball/test_recovery.py`
 
 **Interfaces:**
-- Consumes: `Detections`, and `BallConfig` (`max_gap_seconds=1.0`, `max_speed_mps`,
+- Consumes: `Detections`, and `BallConfig` (`max_gap_s=1.0`, `max_speed_kmh`,
   `max_jump_frame_diag_fraction`).
 - Produces:
   - `@dataclass(frozen=True) class BallTrack`: `image_xy: FloatArray` (T, 2, NaN where

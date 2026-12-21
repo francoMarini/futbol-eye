@@ -1,0 +1,318 @@
+"""Typed configuration. Every threshold of the pipeline lives here."""
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
+
+Channel = Annotated[int, Field(ge=0, le=255)]
+BgrColor = tuple[Channel, Channel, Channel]
+
+
+# User-writable default; the container stack overrides it with /data and /models via env.
+_CACHE_ROOT = Path.home() / ".cache" / "futbol-eye"
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class DetectionConfig(_Frozen):
+    imgsz: PositiveInt = Field(default=1280, description="Detector input size in pixels.")
+    conf: float = Field(default=0.1, ge=0, le=1, description="Detector confidence threshold.")
+
+
+class TrackingConfig(_Frozen):
+    high_conf_det_threshold: float = Field(
+        default=0.6,
+        ge=0,
+        le=1,
+        description="ByteTrack: confidence above which a detection is 'high'.",
+    )
+    low_conf_det_threshold: float = Field(
+        default=0.1, ge=0, le=1, description="ByteTrack: minimum confidence of a 'low' detection."
+    )
+    track_activation_threshold: float = Field(
+        default=0.7, ge=0, le=1, description="ByteTrack: confidence needed to start a new track."
+    )
+    lost_track_buffer_s: PositiveFloat = Field(
+        default=1.0, description="Seconds a lost track is kept before removal."
+    )
+    minimum_iou_threshold: float = Field(
+        default=0.1, ge=0, le=1, description="ByteTrack: minimum IoU to associate a detection."
+    )
+
+    @model_validator(mode="after")
+    def _low_not_above_high(self) -> Self:
+        if self.low_conf_det_threshold > self.high_conf_det_threshold:
+            raise ValueError("low_conf_det_threshold must be <= high_conf_det_threshold")
+        return self
+
+
+class TeamsConfig(_Frozen):
+    n_teams: PositiveInt = Field(default=2, description="Number of KMeans clusters (teams).")
+    crops_per_track: PositiveInt = Field(
+        default=5,
+        description="Crops sampled per track for embedding.",
+    )
+    seed: int = Field(default=0, description="Random seed for sampling, UMAP and KMeans.")
+    torso_inset_fraction: float = Field(
+        default=0.2,
+        ge=0,
+        lt=0.5,
+        description="Fraction of the box trimmed on each side to isolate torso.",
+    )
+    umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
+    embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
+
+
+class BallConfig(_Frozen):
+    max_gap_s: PositiveFloat = Field(
+        default=1.0,
+        description="Longest ball gap interpolated, s.",
+    )
+    max_speed_kmh: PositiveFloat = Field(
+        default=162.0,
+        description="Fastest plausible ball speed, km/h.",
+    )
+    max_jump_frame_diag_fraction: PositiveFloat = Field(
+        default=0.25,
+        description="Largest frame-to-frame ball jump as a fraction of the frame diagonal.",
+    )
+
+
+class PitchConfig(_Frozen):
+    length_m: PositiveFloat = Field(default=105.0, description="Pitch length, m (FIFA).")
+    width_m: PositiveFloat = Field(default=68.0, description="Pitch width, m (FIFA).")
+    keypoint_imgsz: PositiveInt = Field(
+        default=640,
+        description="Pitch keypoint model input size, px.",
+    )
+    min_points: PositiveInt = Field(default=4, description="Minimum keypoints for a homography.")
+    keypoint_conf: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="Minimum keypoint confidence.",
+    )
+    ransac_reproj_threshold_m: PositiveFloat = Field(
+        default=1.0, description="RANSAC reprojection threshold in pitch metres."
+    )
+    max_rms_error_m: PositiveFloat = Field(
+        default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
+    )
+    min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
+    hold_s: PositiveFloat = Field(
+        default=0.5, description="Seconds the last good homography is held when detection fails."
+    )
+    one_euro_min_cutoff: PositiveFloat = Field(
+        default=1.0,
+        description="One Euro filter min cutoff, Hz.",
+    )
+    one_euro_beta: NonNegativeFloat = Field(
+        default=0.05,
+        description="One Euro filter speed coefficient.",
+    )
+    one_euro_d_cutoff: PositiveFloat = Field(
+        default=1.0, description="One Euro filter derivative cutoff, Hz."
+    )
+    scene_cut_threshold: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="Histogram distance above which a scene cut is declared.",
+    )
+
+    @model_validator(mode="after")
+    def _inliers_cover_points(self) -> Self:
+        if self.min_inliers < self.min_points:
+            raise ValueError("min_inliers must be >= min_points")
+        return self
+
+
+class MetricsConfig(_Frozen):
+    speed_window_s: PositiveFloat = Field(default=1.0, description="Speed smoothing window, s.")
+    min_track_age_s: PositiveFloat = Field(
+        default=1.0,
+        description="Track age before speed is shown, s.",
+    )
+    max_speed_kmh: PositiveFloat = Field(
+        default=38.0,
+        description="Fastest plausible player speed, km/h.",
+    )
+    possession_radius_m: PositiveFloat = Field(
+        default=1.5, description="Player-ball distance for possession on a reliable pitch, m."
+    )
+    possession_radius_box_heights: PositiveFloat = Field(
+        default=1.0,
+        description="Possession radius in player box heights when no homography, box heights.",
+    )
+    summary_min_visible_s: PositiveFloat = Field(
+        default=3.0, description="Minimum visible time for a track to appear in the summary, s."
+    )
+    heatmap_bins: tuple[PositiveInt, PositiveInt] = Field(
+        default=(52, 34), description="Heatmap resolution (x_bins, y_bins)."
+    )
+    heatmap_sigma: PositiveFloat = Field(default=1.5, description="Heatmap Gaussian sigma, bins.")
+
+
+class RenderConfig(_Frozen):
+    team_colors_bgr: tuple[BgrColor, BgrColor] = Field(
+        default=((255, 140, 0), (0, 0, 220)), description="BGR colours of team 0 and team 1."
+    )
+    referee_color_bgr: BgrColor = Field(
+        default=(0, 215, 255),
+        description="BGR colour of referees.",
+    )
+    ball_color_bgr: BgrColor = Field(default=(255, 255, 255), description="BGR colour of the ball.")
+    trail_length_s: PositiveFloat = Field(default=1.0, description="Ball trail length, s.")
+    label_font_scale: PositiveFloat = Field(default=0.5, description="OpenCV label font scale.")
+    possession_bar_height_fraction: float = Field(
+        default=0.04,
+        gt=0,
+        le=0.2,
+        description="Possession bar height as a fraction of frame height.",
+    )
+
+
+class PipelineConfig(_Frozen):
+    detection: DetectionConfig = Field(default_factory=DetectionConfig)
+    tracking: TrackingConfig = Field(default_factory=TrackingConfig)
+    teams: TeamsConfig = Field(default_factory=TeamsConfig)
+    ball: BallConfig = Field(default_factory=BallConfig)
+    pitch: PitchConfig = Field(default_factory=PitchConfig)
+    metrics: MetricsConfig = Field(default_factory=MetricsConfig)
+    render: RenderConfig = Field(default_factory=RenderConfig)
+    processing_height: PositiveInt = Field(
+        default=720,
+        description="Frame height used for processing, px.",
+    )
+    demo_min_reliable_share: float = Field(
+        default=0.60,
+        ge=0,
+        le=1,
+        description="Share of frames with reliable homography needed for demo.",
+    )
+
+    @model_validator(mode="after")
+    def _detector_feeds_low_band(self) -> Self:
+        # ByteTrack's second association pass needs detections in the low-confidence band.
+        if self.detection.conf > self.tracking.low_conf_det_threshold:
+            raise ValueError(
+                "detection.conf must be <= tracking.low_conf_det_threshold, "
+                "or ByteTrack never sees the low-confidence band"
+            )
+        return self
+
+
+class ModelsConfig(_Frozen):
+    detector_repo: str = Field(
+        default="futbol-eye/detector",
+        description="HF repo of the detector.",
+    )
+    detector_revision: str | None = Field(default=None, description="Pinned detector revision.")
+    detector_file: str = Field(
+        default="detector.pt",
+        description="Detector weights file in the repo.",
+    )
+    pitch_repo: str = Field(
+        default="futbol-eye/pitch-keypoints",
+        description="HF repo of the pitch model.",
+    )
+    pitch_revision: str | None = Field(default=None, description="Pinned pitch model revision.")
+    pitch_file: str = Field(default="pitch.pt", description="Pitch weights file in the repo.")
+    siglip_repo: str = Field(
+        default="google/siglip-base-patch16-224",
+        description="SigLIP HF repo.",
+    )
+    siglip_revision: str | None = Field(default=None, description="Pinned SigLIP revision.")
+    cache_dir: Path = Field(
+        default=_CACHE_ROOT / "models", description="Local model cache directory."
+    )
+    detector_source: Literal["hub", "coco"] = Field(
+        default="hub",
+        description="Where detector weights come from: published hub or COCO fallback.",
+    )
+
+
+class ApiConfig(_Frozen):
+    max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MB.")
+    max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
+    max_input_height: PositiveInt = Field(default=1080, description="Tallest accepted input, px.")
+
+
+class QueueConfig(_Frozen):
+    redis_url: str = Field(default="redis://localhost:6379/0", description="Redis connection URL.")
+    job_timeout_s: PositiveInt = Field(default=900, description="Hard per-job timeout, s.")
+    job_ttl_s: PositiveInt = Field(
+        default=86400,
+        description="Seconds a finished job is kept (24 h).",
+    )
+
+
+class StorageConfig(_Frozen):
+    root: Path = Field(default=_CACHE_ROOT / "data", description="Root directory of job artifacts.")
+
+
+class Settings(BaseSettings):
+    """Top-level settings.
+
+    Precedence, highest first: init arguments, environment variables
+    (`FUTBOL_EYE_<GROUP>__<FIELD>`, nested groups joined by `__`), the optional YAML file named
+    by `FUTBOL_EYE_CONFIG_FILE`, then the defaults.
+
+    Caveats of pydantic-settings: an environment variable with a misspelled *group* name
+    (for example `FUTBOL_EYE_PIPELIN__...`) is silently ignored, while unknown fields inside a
+    known group are rejected. Do not mix a whole-group JSON variable with per-field variables for
+    the same group.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="FUTBOL_EYE_", env_nested_delimiter="__", frozen=True
+    )
+
+    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
+    api: ApiConfig = Field(default_factory=ApiConfig)
+    queue: QueueConfig = Field(default_factory=QueueConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        yaml_file = os.environ.get("FUTBOL_EYE_CONFIG_FILE") or None
+        if yaml_file is not None and not Path(yaml_file).is_file():
+            raise FileNotFoundError(f"FUTBOL_EYE_CONFIG_FILE points to a missing file: {yaml_file}")
+        return (
+            init_settings,
+            env_settings,
+            YamlConfigSettingsSource(settings_cls, yaml_file=yaml_file),
+        )
+
+
+@lru_cache(maxsize=1)
+def load_settings() -> Settings:
+    """Return the process-wide settings, read once from the environment."""
+    return Settings()
