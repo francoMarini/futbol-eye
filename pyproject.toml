@@ -5,7 +5,7 @@ description = "Turns short broadcast football clips into an annotated video, a r
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "numpy>=2",
     "opencv-python-headless>=4.10",

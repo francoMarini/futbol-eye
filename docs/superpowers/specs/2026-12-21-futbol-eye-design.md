@@ -473,8 +473,9 @@ values below are initial defaults.
 
 ## 13. Engineering practices
 
-- **Tooling:** Python 3.12 (`.python-version`, `requires-python = ">=3.12,<3.13"`), `src/`
-  layout, managed with `uv`. Ruff for lint and format, mypy strict on the library, pre-commit
+- **Tooling:** Python 3.12 for development and the Docker image (`.python-version`), with
+  `requires-python = ">=3.12,<3.14"` so the package also installs on Colab, which moved to
+  Python 3.13; CI runs the test suite on both versions. `src/` layout, managed with `uv`. Ruff for lint and format, mypy strict on the library, pre-commit
   hooks.
 - **Config and logging:** pydantic-settings for configuration and structlog JSON for logging.
 - **Secrets:** none in the repo. `ROBOFLOW_API_KEY`, `WANDB_API_KEY` and `HF_TOKEN` are passed

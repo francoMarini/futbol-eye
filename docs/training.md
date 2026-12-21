@@ -90,7 +90,8 @@ Send these five items:
 ## If something goes wrong
 
 - `SecretNotFoundError` or "X is not set": the secret name has a typo or "Notebook access" is off. Fix it in the Secrets panel and run the environment cell again.
-- "Remote branch train-v1 not found": the tag does not exist yet. Ask the maintainer to create it.
+- "Remote branch train-v2 not found": the tag does not exist yet. Ask the maintainer to create it.
+- "requires a different Python": Colab moved to a Python version the project does not support yet (3.12 and 3.13 are tested). Report it to the maintainer; as a stopgap, add `--ignore-requires-python` to the `pip install` line.
 - "publish failed (exit 2)": read the error printed above it. A missing `HF_TOKEN` or a wrong folder are the usual causes.
 - Out of memory during training: restart the runtime (Runtime, then Restart session) and run the section again. It resumes.
 - Roboflow download errors: check that the key is the private API key and that you are online, then run the cell again.
