@@ -13,6 +13,18 @@ _TEST_DIR = "test/images"
 _KEYPOINT_DIMS = 3  # x, y, visibility
 _DEFAULT_CLASS = "pitch"
 POSE_DATA_FILE = "pose_data.yaml"
+DOWNLOAD_MARKER = ".download-complete"
+
+
+def needs_download(dest: Path) -> bool:
+    """True until a download into ``dest`` finished and was marked with ``mark_downloaded``."""
+    return not (dest / DOWNLOAD_MARKER).is_file()
+
+
+def mark_downloaded(dest: Path) -> None:
+    """Record that the dataset in ``dest`` is complete."""
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / DOWNLOAD_MARKER).touch()
 
 
 def _class_names(dataset_dir: Path) -> dict[int, str]:
@@ -32,8 +44,9 @@ def _class_names(dataset_dir: Path) -> dict[int, str]:
 def write_pose_data_yaml(dataset_dir: Path, pitch: PitchModel) -> Path:
     """Write the Ultralytics pose data file with ``kpt_shape`` and ``flip_idx``.
 
-    Roboflow's own ``data.yaml`` carries neither, and Ultralytics needs ``flip_idx`` for
-    horizontal-flip augmentation of keypoints.
+    We always write our own ``pose_data.yaml``, whatever Roboflow's export contains: the
+    keypoint layout and ``flip_idx`` come from ``PitchModel``, and Ultralytics needs
+    ``flip_idx`` for horizontal-flip augmentation of keypoints.
     """
     data = {
         "path": str(dataset_dir.resolve()),

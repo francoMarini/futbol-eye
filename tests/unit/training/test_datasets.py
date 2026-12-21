@@ -4,7 +4,12 @@ import pytest
 import yaml
 
 from futbol_eye.pitch.model import NUM_KEYPOINTS, PitchModel
-from futbol_eye.training.datasets import write_pose_data_yaml
+from futbol_eye.training.datasets import (
+    DOWNLOAD_MARKER,
+    mark_downloaded,
+    needs_download,
+    write_pose_data_yaml,
+)
 
 
 def test_pose_yaml_has_kpt_shape_and_flip_idx(tmp_path: Path) -> None:
@@ -50,3 +55,18 @@ def test_non_mapping_data_yaml_is_rejected(tmp_path: Path) -> None:
     (tmp_path / "data.yaml").write_text("- a\n- b\n")
     with pytest.raises(ValueError, match="YAML mapping"):
         write_pose_data_yaml(tmp_path, PitchModel())
+
+
+def test_needs_download_until_marked(tmp_path: Path) -> None:
+    dest = tmp_path / "ds"
+    assert needs_download(dest)
+    dest.mkdir()
+    assert needs_download(dest), "an existing but unmarked folder is a partial download"
+    mark_downloaded(dest)
+    assert not needs_download(dest)
+
+
+def test_mark_downloaded_creates_missing_dir(tmp_path: Path) -> None:
+    dest = tmp_path / "a" / "b"
+    mark_downloaded(dest)
+    assert (dest / DOWNLOAD_MARKER).is_file()
