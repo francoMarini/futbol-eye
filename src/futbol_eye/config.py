@@ -20,12 +20,12 @@ BgrColor = tuple[Channel, Channel, Channel]
 
 
 class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
 
 class DetectionConfig(_Frozen):
     imgsz: PositiveInt = Field(default=1280, description="Detector input size in pixels.")
-    conf: float = Field(default=0.25, ge=0, le=1, description="Detector confidence threshold.")
+    conf: float = Field(default=0.1, ge=0, le=1, description="Detector confidence threshold.")
     keypoint_imgsz: PositiveInt = Field(
         default=640,
         description="Pitch keypoint model input size, px.",
@@ -199,6 +199,16 @@ class PipelineConfig(_Frozen):
         le=1,
         description="Share of frames with reliable homography needed for demo.",
     )
+
+    @model_validator(mode="after")
+    def _detector_feeds_low_band(self) -> Self:
+        # ByteTrack's second association pass needs detections in the low-confidence band.
+        if self.detection.conf > self.tracking.low_conf_det_threshold:
+            raise ValueError(
+                "detection.conf must be <= tracking.low_conf_det_threshold, "
+                "or ByteTrack never sees the low-confidence band"
+            )
+        return self
 
 
 class ModelsConfig(_Frozen):
