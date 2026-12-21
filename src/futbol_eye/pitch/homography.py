@@ -12,7 +12,7 @@ from futbol_eye.config import PitchConfig
 from futbol_eye.domain.types import FloatArray
 from futbol_eye.pitch.model import PitchModel
 
-_MIN_RANK = 2
+_MIN_POINTS = 4
 _MATRIX_SHAPE = (3, 3)
 _POINT_DIMS = 2
 
@@ -58,7 +58,7 @@ def fit_homography(
             f"expected image_points of shape {world.shape} and confidences of shape "
             f"({world.shape[0]},), got {image_points.shape} and {confidences.shape}"
         )
-    keep = confidences >= cfg.keypoint_conf
+    keep = (confidences >= cfg.keypoint_conf) & np.all(np.isfinite(image_points), axis=1)
     if int(keep.sum()) < cfg.min_points:
         return None
     src = image_points[keep]
@@ -72,11 +72,31 @@ def fit_homography(
     return HomographyFit(matrix=matrix, rms_error_m=rms, n_inliers=int(inliers.sum()))
 
 
+def _is_degenerate(points: FloatArray, tol_m: float) -> bool:
+    """True when fewer than 4 points, or a line through two of them covers all but at most one.
+
+    Homographies preserve collinearity, so this is checked on the pitch-side points.
+    """
+    n = points.shape[0]
+    if n < _MIN_POINTS:
+        return True
+    a = points[:, None, :]  # (n, 1, 2) line start
+    d = points[None, :, :] - a  # (n, n, 2) line direction for pair (i, j)
+    length = np.linalg.norm(d, axis=2)  # (n, n)
+    rel = points[None, :, :] - a  # (n, n, 2): point k relative to i, indexed [i, k]
+    # dist[i, j, k] = distance of point k to the line through i and j.
+    cross = np.abs(d[:, :, None, 0] * rel[:, None, :, 1] - d[:, :, None, 1] * rel[:, None, :, 0])
+    safe = np.where(length > 0, length, 1.0)[:, :, None]
+    dist = np.where(length[:, :, None] > 0, cross / safe, np.linalg.norm(rel, axis=2)[:, None, :])
+    covered = (dist <= tol_m).sum(axis=2)  # (n, n)
+    return bool((covered >= n - 1).any())
+
+
 def _solve(
     src: FloatArray, dst: FloatArray, cfg: PitchConfig
 ) -> tuple[FloatArray, NDArray[np.bool_]] | None:
     """RANSAC fit; None when the points or the resulting matrix are degenerate."""
-    if np.linalg.matrix_rank(src - src.mean(axis=0)) < _MIN_RANK:
+    if _is_degenerate(dst, cfg.collinearity_tol_m):
         return None
     matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_reproj_threshold_m)
     if matrix is None or mask is None:
@@ -88,6 +108,6 @@ def _solve(
     if abs(float(np.linalg.det(matrix / norm))) < cfg.min_homography_det:
         return None
     inliers = mask.ravel().astype(bool)
-    if not inliers.any():
+    if _is_degenerate(dst[inliers], cfg.collinearity_tol_m):
         return None
     return matrix, inliers

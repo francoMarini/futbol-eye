@@ -122,6 +122,14 @@ class PitchConfig(_Frozen):
         default=1e-12,
         description="Smallest |det| of the Frobenius-normalised homography; below is degenerate.",
     )
+    collinearity_tol_m: PositiveFloat = Field(
+        default=0.5,
+        description=(
+            "Pitch points within this distance of a line count as collinear, m. "
+            "0.5 m is about the keypoint localisation noise, so sets that are all on one "
+            "line except one point are rejected as degenerate."
+        ),
+    )
     hold_s: PositiveFloat = Field(
         default=0.5, description="Seconds the last good homography is held when detection fails."
     )

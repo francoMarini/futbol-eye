@@ -59,6 +59,48 @@ def test_returns_none_for_collinear_points() -> None:
     assert fit_homography(_image_points(), conf, PITCH, CFG) is None
 
 
+def _fit_subset(idx: list[int]) -> HomographyFit | None:
+    conf = np.zeros(32)
+    conf[idx] = 0.9
+    return fit_homography(_image_points(), conf, PITCH, CFG)
+
+
+def test_returns_none_for_three_collinear_plus_one() -> None:
+    assert _fit_subset([0, 1, 2, 13]) is None
+
+
+def test_returns_none_for_four_collinear_plus_one() -> None:
+    assert _fit_subset([0, 1, 2, 3, 13]) is None
+
+
+def test_well_spread_set_still_fits() -> None:
+    fit = _fit_subset([0, 5, 13, 16, 24, 29, 30, 31])
+    assert fit is not None
+    assert fit.n_inliers == 8
+
+
+def test_returns_none_when_inliers_are_degenerate(monkeypatch: pytest.MonkeyPatch) -> None:
+    # RANSAC keeps only three collinear points plus one: inlier set is degenerate.
+    mask = np.zeros((32, 1))
+    mask[[0, 1, 2, 13]] = 1
+    monkeypatch.setattr(cv2, "findHomography", lambda *a, **k: (H_TRUE, mask))
+    assert fit_homography(_image_points(), _all_conf(), PITCH, CFG) is None
+
+
+def test_duplicate_points_are_handled() -> None:
+    img = _image_points()
+    img[1] = img[0]
+    assert fit_homography(img, _all_conf(), PITCH, CFG) is not None
+
+
+def test_non_finite_keypoint_is_dropped() -> None:
+    img = _image_points()
+    img[3] = np.nan
+    fit = fit_homography(img, _all_conf(), PITCH, CFG)
+    assert fit is not None
+    assert fit.n_inliers == 31
+
+
 def test_returns_none_for_degenerate_determinant(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cv2, "findHomography", lambda *a, **k: (np.zeros((3, 3)), np.ones((32, 1))))
     assert fit_homography(_image_points(), _all_conf(), PITCH, CFG) is None
