@@ -1,6 +1,6 @@
 # FutbolEye — Design
 
-- **Status:** Draft, awaiting owner approval
+- **Status:** Approved by the owner on 2026-12-21
 - **Date:** 2026-12-21
 - **Owner:** Franco Marini (`francoMarini` on GitHub)
 - **Repository (to be created in phase 2):** `github.com/francoMarini/futbol-eye`
