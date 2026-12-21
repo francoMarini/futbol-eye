@@ -32,6 +32,9 @@ Their frames come from the DFL Bundesliga Data Shootout on Kaggle, whose data is
   `roboflow/notebooks/notebooks/train-yolo26-object-detection-on-custom-dataset.ipynb`
   (`version.download("yolo26")`). `yolov8` stays accepted as a fallback.
 
+- W&B logs scalar metrics only. Training runs with `plots=False`, so no dataset images are
+  uploaded to the public W&B project.
+
 ## Consequences
 
 Because the frames' terms are not ours to relax, the published weights are the only

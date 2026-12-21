@@ -40,7 +40,12 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
     W&B is enabled through ``ultralytics.settings``; ``WANDB_API_KEY`` is read from the
     environment. The W&B run is initialised here with the configured project and a stable
     id derived from ``run_name`` (``resume="allow"``), so a resumed session continues the
-    same W&B run and Ultralytics logs into it.
+    same W&B run and Ultralytics logs into it. Only scalar metrics reach W&B, because
+    ``plots=False`` stops Ultralytics from creating images of dataset frames.
+
+    Known gap: if a session dies during Ultralytics' final validation after early stopping,
+    ``last.pt`` may still hold optimizer state. A rerun then resumes it and may train further
+    epochs instead of stopping. This is rare and harmless to the result, so it is not handled.
     """
     run_dir = runs_root / cfg.run_name
     best = run_dir / "weights" / "best.pt"
@@ -75,6 +80,11 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
                 patience=cfg.patience,
                 seed=cfg.seed,
                 fliplr=cfg.fliplr,
+                # No plots: Ultralytics would save training mosaics of dataset frames and
+                # the W&B callback would upload them to a public project. The frames are
+                # "Competition-Use Only" (ADR 0002). Stored in the checkpoint, so a resume
+                # keeps it.
+                plots=False,
             )
     finally:
         if started_run:
