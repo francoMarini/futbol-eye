@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from futbol_eye.config import BallConfig
+from futbol_eye.domain.timing import check_fps
 from futbol_eye.domain.types import Detections, FloatArray, Role
 
 _KMH_PER_MS = 3.6
@@ -70,11 +71,6 @@ def select_ball(dets: Detections) -> FloatArray | None:
     return np.array([(box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0], dtype=np.float64)
 
 
-def _check_fps(fps: float) -> None:
-    if not np.isfinite(fps) or fps <= 0:
-        raise ValueError(f"fps must be positive and finite, got {fps}")
-
-
 def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallConfig) -> BallTrack:
     """Set implausible ball positions to NaN with a single anchored walk.
 
@@ -90,7 +86,7 @@ def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallCo
     Tracks with fewer than three observed samples are returned unchanged, since it is impossible
     to tell which of two inconsistent samples is wrong.
     """
-    _check_fps(fps)
+    check_fps(fps)
     idx = np.flatnonzero(np.isfinite(track.image_xy).all(axis=1))
     n = len(idx)
     if n < _MIN_POINTS_FOR_EDGE_RULE:
@@ -155,7 +151,7 @@ def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack
     Filled frames are flagged in `interpolated`.
     Pitch positions are filled only when both endpoints have one.
     """
-    _check_fps(fps)
+    check_fps(fps)
     n = len(track)
     observed = np.isfinite(track.image_xy).all(axis=1)
     idx = np.flatnonzero(observed)
