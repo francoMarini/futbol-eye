@@ -137,6 +137,109 @@ def test_horizon_fit_after_good_state_is_held_not_propagated() -> None:
     assert np.all(np.isfinite(out.matrix))
 
 
+# Horizon in the frame: w = y / 360 - 0.5 is negative above row 180, so the top corners
+# project behind the camera (finite but mirrored). w at bottom-centre is 1.5.
+H_HORIZON: FloatArray = np.array(
+    [[0.05, 0.0, -32.0], [0.0, 0.1, -10.0], [0.0, 1.0 / 360.0, -0.5]], dtype=np.float64
+)
+
+
+def _w(matrix: FloatArray, points: FloatArray) -> FloatArray:
+    return np.asarray(points @ matrix[2, :2] + matrix[2, 2], dtype=np.float64)
+
+
+def _self_intersects(poly: FloatArray) -> bool:
+    """True when two non-adjacent edges of the quad cross."""
+
+    def cross(o: FloatArray, a: FloatArray, b: FloatArray) -> float:
+        return float((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))
+
+    def crosses(p1: FloatArray, p2: FloatArray, q1: FloatArray, q2: FloatArray) -> bool:
+        return (cross(p1, p2, q1) * cross(p1, p2, q2) < 0) and (
+            cross(q1, q2, p1) * cross(q1, q2, p2) < 0
+        )
+
+    return crosses(poly[0], poly[1], poly[2], poly[3]) or crosses(
+        poly[1], poly[2], poly[3], poly[0]
+    )
+
+
+def test_horizon_in_frame_gives_visible_ground_quad() -> None:
+    assert (_w(H_HORIZON, CORNERS[:2]) < 0).all()  # the raw corner polygon would be mirrored
+    out = _tracker().update(0.0, _good(H_HORIZON), scene_cut=False)
+    assert out.status is HomographyStatus.RELIABLE
+    assert out.matrix is not None
+    assert out.camera_polygon_m is not None
+    poly = out.camera_polygon_m
+    assert poly.shape == (4, 2)
+    assert np.all(np.isfinite(poly))
+    assert not _self_intersects(poly)
+    # Round trip: the polygon maps back to the image quad whose top edge moved down to y*.
+    w_bottom = _w(H_HORIZON, np.array([[SIZE[0] / 2, SIZE[1]]]))[0]
+    y_star = (CFG.horizon_margin_rel * w_bottom + 0.5) * 360.0
+    quad = np.array(
+        [[0, y_star], [SIZE[0], y_star], [SIZE[0], SIZE[1]], [0, SIZE[1]]], dtype=np.float64
+    )
+    np.testing.assert_allclose(project(np.linalg.inv(out.matrix), poly), quad, atol=1e-6)
+    np.testing.assert_allclose(project(out.matrix, quad), poly, atol=1e-9)
+    # Every vertex is in front of the camera, with at least the configured margin.
+    w = _w(out.matrix, quad)
+    w_bc = _w(out.matrix, np.array([[SIZE[0] / 2, SIZE[1]]]))[0]
+    assert (w >= CFG.horizon_margin_rel * w_bc - 1e-12).all()
+    assert (w > 0).all()
+
+
+def test_horizon_fit_is_raw_and_resets_the_filter() -> None:
+    tr = _tracker()
+    tr.update(0.0, _good(), scene_cut=False)
+    horizon = tr.update(0.04, _good(H_HORIZON), scene_cut=False)
+    assert horizon.matrix is not None
+    np.testing.assert_allclose(horizon.matrix, H_HORIZON)
+    # The filter was reset: the next normal fit passes through unblended.
+    out = tr.update(0.08, _good(), scene_cut=False)
+    np.testing.assert_allclose(out.camera_polygon_m, project(H_TRUE, CORNERS), atol=1e-9)
+
+
+def test_homography_sign_does_not_change_the_result() -> None:
+    for matrix in (H_TRUE, H_HORIZON):
+        pos = _tracker().update(0.0, _good(matrix), scene_cut=False)
+        neg = _tracker().update(0.0, _good(-matrix), scene_cut=False)
+        assert pos.status is neg.status is HomographyStatus.RELIABLE
+        assert pos.matrix is not None
+        assert neg.matrix is not None
+        np.testing.assert_allclose(neg.camera_polygon_m, pos.camera_polygon_m, atol=1e-6)
+        scale = pos.matrix[2, 2] / neg.matrix[2, 2]
+        np.testing.assert_allclose(neg.matrix * scale, pos.matrix, atol=1e-9)
+        assert _w(neg.matrix, np.array([[SIZE[0] / 2, SIZE[1]]]))[0] > 0
+
+
+@pytest.mark.parametrize("h33", [1.0, 1.0 + 1e-6, 1.0 - 1e-6])
+def test_bottom_centre_on_horizon_is_not_reliable(h33: float) -> None:
+    # w = h33 - y / 720 is (about) zero at the bottom row.
+    m: FloatArray = np.array([[0.05, 0.0, -32.0], [0.0, 0.1, -10.0], [0.0, -1.0 / 720.0, h33]])
+    with np.errstate(all="raise"):
+        assert _tracker().update(0.0, _good(m), scene_cut=False).status is HomographyStatus.LOST
+    tr = _tracker()
+    tr.update(0.0, _good(), scene_cut=False)
+    assert tr.update(0.04, _good(m), scene_cut=False).status is HomographyStatus.HELD
+
+
+@pytest.mark.parametrize(
+    "third_row",
+    [
+        # w = x / 500: the whole left edge is on the horizon, so no row y* < height clears it.
+        (2e-3, 0.0, 0.0),
+        # The horizon crosses the frame near the bottom: w at bottom-centre is below the margin.
+        (1e-3, 1e-3, -1.4),
+    ],
+)
+def test_no_visible_ground_quad_is_not_reliable(third_row: tuple[float, float, float]) -> None:
+    m: FloatArray = np.array([[0.05, 0.0, -32.0], [0.0, 0.1, -10.0], third_row])
+    with np.errstate(all="raise"):
+        out = _tracker().update(0.0, _good(m), scene_cut=False)
+    assert out.status is HomographyStatus.LOST
+
+
 def test_rejects_bad_constructor_args() -> None:
     with pytest.raises(ValueError, match="fps"):
         HomographyTracker(CFG, SIZE, 0.0)

@@ -148,6 +148,20 @@ class PitchConfig(_Frozen):
     hold_s: PositiveFloat = Field(
         default=0.5, description="Seconds the last good homography is held when detection fails."
     )
+    horizon_margin_rel: float = Field(
+        default=0.05,
+        gt=0,
+        lt=1,
+        description=(
+            "Smallest projective depth w = h31*x + h32*y + h33 allowed for an image point, as a "
+            "fraction of w at the bottom-centre pixel (H is sign-normalised so that w > 0 "
+            "there). A ground point's distance from the camera grows like 1/w, so 0.05 keeps "
+            "every camera-polygon vertex within 20x the bottom-centre distance instead of "
+            "hundreds of metres away or mirrored behind the camera when the horizon is in the "
+            "frame. The same fraction of the frame's w scale (|h31|*W + |h32|*H + |h33|) is the "
+            "smallest usable w at the bottom-centre itself."
+        ),
+    )
     one_euro_min_cutoff: PositiveFloat = Field(
         default=1.0,
         description="One Euro filter min cutoff, Hz.",

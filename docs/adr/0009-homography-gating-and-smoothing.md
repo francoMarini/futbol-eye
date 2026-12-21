@@ -17,7 +17,16 @@ unrelated views.
   (Casiez et al., CHI 2012), and the matrix is rebuilt with `cv2.getPerspectiveTransform`.
   Smoothing corners keeps the matrix a valid projective map, which element-wise matrix
   smoothing does not guarantee.
-- A non-finite corner projection (a corner on the horizon) makes the fit count as unreliable.
+- Horizon in the frame. H is defined only up to sign, so it is sign-normalised to make the
+  projective depth w = h31*x + h32*y + h33 positive at the bottom-centre pixel. If w there is
+  not above `horizon_margin_rel` times the frame's w scale (|h31|*W + |h32|*H + |h33|), the fit
+  is unusable and counts as unreliable. If every image corner has w at least
+  `horizon_margin_rel` (default 0.05) times the bottom-centre w, the corners are smoothed as
+  above. Otherwise a corner would project mirrored behind the camera or hundreds of metres
+  away, so the frame is still `RELIABLE` but takes the raw, unsmoothed matrix, the One Euro
+  filter is reset, and the camera polygon is the visible ground quad: the top edge of the
+  frame moves down to the row y* where w at both top corners clears the margin (w is linear in
+  y, so y* is solved directly). If y* would reach the bottom of the frame the fit is unusable.
 - When no reliable fit exists the last state is held for `floor(hold_s * fps)` frames (status
   `HELD`); after that the status is `LOST` and no matrix is returned. `fps` is a constructor
   argument.
