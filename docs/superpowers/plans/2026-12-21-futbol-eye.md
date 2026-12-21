@@ -79,8 +79,8 @@ This plan argues from it and does not repeat its rationale.
   - Commits follow Conventional Commits, small and focused.
   - Each milestone gets its own branch in a git worktree and one PR. `main` is protected and
     merges only with green CI.
-- Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. PR body footer:
-  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- Commits and PR bodies carry no co-author trailer and no tool attribution footer (owner
+  decision, 2026-12-21).
 - Heavy imports (`torch`, `ultralytics`, `transformers`, `umap`, `trackers`, `roboflow`,
   `wandb`, `huggingface_hub`) appear **only** inside adapter modules listed in
   `[tool.coverage.run] omit`. `import futbol_eye` must work with core deps only.
