@@ -1,0 +1,240 @@
+"""Team fitting and post-processing: everything between the two passes over the video."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+
+from futbol_eye.ball.recovery import BallTrack, interpolate_gaps, reject_outliers
+from futbol_eye.config import PipelineConfig
+from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, bottom_center
+from futbol_eye.io.video import iter_frames
+from futbol_eye.metrics.kinematics import TrackSeries, speeds_kmh
+from futbol_eye.metrics.possession import PlayerSnapshot, PossessionTracker
+from futbol_eye.metrics.summary import ClipStats, build_clip_stats
+from futbol_eye.pipeline.scan import Scan
+from futbol_eye.pipeline.types import PipelineComponents
+from futbol_eye.teams.clustering import TeamClusterer
+from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
+from futbol_eye.teams.goalkeepers import assign_goalkeepers
+
+_TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
+
+
+@dataclass(frozen=True, eq=False)
+class Analysis:
+    """Per-clip results needed by pass 2 and the output documents.
+
+    `speeds[i]` maps track id to the shown speed (km/h) in frame i; hidden speeds are absent.
+    `possession[i]` is the team in possession in frame i, None before anyone had the ball.
+    """
+
+    roles: dict[int, Role]
+    teams: dict[int, int]
+    series: dict[int, TrackSeries]
+    speeds: list[dict[int, float]]
+    ball: BallTrack
+    possession: list[int | None]
+    stats: ClipStats
+
+
+def track_roles(scan: Scan) -> dict[int, Role]:
+    """The most frequent role of each track (ties go to the role seen first)."""
+    counts: dict[int, Counter[Role]] = {}
+    for rec in scan.records:
+        for tid, role in zip(rec.tracks.track_ids, rec.tracks.roles, strict=True):
+            counts.setdefault(int(tid), Counter())[role] += 1
+    return {tid: c.most_common(1)[0][0] for tid, c in counts.items()}
+
+
+def build_series(scan: Scan) -> dict[int, TrackSeries]:
+    """One `TrackSeries` per track id.
+
+    `reliable` is True only where the frame's homography is RELIABLE (a HELD matrix is good
+    enough to draw the radar, not to measure speed). `scene_cut` carries the cut signal of
+    pass 1, so kinematics never smooths or differentiates across a cut.
+    """
+    width, height = scan.frame_size
+    rows: dict[int, list[tuple[int, FloatArray, bool, bool, bool]]] = {}
+    for i, rec in enumerate(scan.records):
+        reliable = rec.homography.status is HomographyStatus.RELIABLE
+        xyxy = rec.tracks.xyxy
+        edge = (
+            (xyxy[:, 0] <= 0) | (xyxy[:, 1] <= 0) | (xyxy[:, 2] >= width) | (xyxy[:, 3] >= height)
+        )
+        for k, tid in enumerate(rec.tracks.track_ids):
+            rows.setdefault(int(tid), []).append(
+                (i, rec.foot_pitch[k], reliable, bool(edge[k]), rec.scene_cut)
+            )
+    return {
+        tid: TrackSeries(
+            frames=np.array([r[0] for r in rs], dtype=np.int64),
+            pitch_xy=np.array([r[1] for r in rs], dtype=np.float64),
+            reliable=np.array([r[2] for r in rs], dtype=np.bool_),
+            touches_edge=np.array([r[3] for r in rs], dtype=np.bool_),
+            scene_cut=np.array([r[4] for r in rs], dtype=np.bool_),
+        )
+        for tid, rs in rows.items()
+    }
+
+
+def _collect_crops(
+    video: Path,
+    scan: Scan,
+    sample: Mapping[int, list[int]],
+    cfg: PipelineConfig,
+    on_frame: Callable[[float], None],
+) -> dict[int, list[NDArray[np.uint8]]]:
+    """Torso crops of the sampled (track, frame) pairs, read in one pass that stops early."""
+    wanted: dict[int, list[int]] = {}
+    for tid, frames in sample.items():
+        for f in frames:
+            wanted.setdefault(f, []).append(tid)
+    crops: dict[int, list[NDArray[np.uint8]]] = {tid: [] for tid in sample}
+    if not wanted:
+        return crops
+    last = max(wanted)
+    for i, frame in enumerate(iter_frames(video, cfg.processing_height)):
+        for tid in wanted.get(i, ()):
+            tracks = scan.records[i].tracks
+            box = tracks.xyxy[int(np.flatnonzero(tracks.track_ids == tid)[0])]
+            crops[tid].append(torso_crop(frame, box, inset_fraction=cfg.teams.torso_inset_fraction))
+        on_frame((i + 1) / (last + 1))
+        if i >= last:
+            break
+    return crops
+
+
+def _mean_positions(
+    scan: Scan, series: Mapping[int, TrackSeries], ids: list[int], *, pitch: bool
+) -> dict[int, FloatArray]:
+    """Mean reliable pitch position (pitch=True) or mean image foot point of each track."""
+    out: dict[int, FloatArray] = {}
+    for tid in ids:
+        s = series[tid]
+        if pitch:
+            ok = s.reliable & np.isfinite(s.pitch_xy).all(axis=1)
+            if ok.any():
+                out[tid] = s.pitch_xy[ok].mean(axis=0)
+            continue
+        feet = [
+            bottom_center(scan.records[f].tracks.xyxy)[scan.records[f].tracks.track_ids == tid][0]
+            for f in s.frames
+        ]
+        out[tid] = np.mean(feet, axis=0)
+    return out
+
+
+def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
+    video: Path,
+    scan: Scan,
+    roles: Mapping[int, Role],
+    series: Mapping[int, TrackSeries],
+    components: PipelineComponents,
+    cfg: PipelineConfig,
+    on_progress: Callable[[float], None],
+) -> dict[int, int]:
+    """Team of every player and goalkeeper track.
+
+    Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
+    players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
+    lacks a reliable pitch position.
+    """
+    players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
+    sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
+    crops = _collect_crops(video, scan, sample, cfg, on_progress)
+    clusterer = TeamClusterer(
+        components.embedder,
+        components.reducer,
+        cfg.teams.n_teams,
+        cfg.teams.seed,
+        degenerate_rtol=cfg.teams.degenerate_embedding_rtol,
+    )
+    teams = clusterer.fit_predict_tracks(crops)
+    keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
+    if keepers and teams:
+        teamed = sorted(teams)
+        gk_m = _mean_positions(scan, series, keepers, pitch=True)
+        pl_m = _mean_positions(scan, series, teamed, pitch=True)
+        if len(gk_m) < len(keepers) or not pl_m:
+            gk_m = _mean_positions(scan, series, keepers, pitch=False)
+            pl_m = _mean_positions(scan, series, teamed, pitch=False)
+        teams.update(assign_goalkeepers(gk_m, pl_m, teams))
+    return teams
+
+
+def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:
+    """Selected ball per frame, outliers removed, short gaps filled, never across a cut."""
+    width, height = scan.frame_size
+    raw = BallTrack(
+        image_xy=np.array([r.ball_image for r in scan.records]),
+        pitch_xy=np.array([r.ball_pitch for r in scan.records]),
+        interpolated=np.zeros(len(scan.records), dtype=np.bool_),
+    )
+    breaks = scan.breaks
+    clean = reject_outliers(raw, fps, math.hypot(width, height), cfg.ball, breaks)
+    return interpolate_gaps(clean, fps, cfg.ball, breaks)
+
+
+def _possession(
+    scan: Scan,
+    ball: BallTrack,
+    teams: Mapping[int, int],
+    roles: Mapping[int, Role],
+    cfg: PipelineConfig,
+) -> list[int | None]:
+    tracker = PossessionTracker(cfg.metrics)
+    out: list[int | None] = []
+    for i, rec in enumerate(scan.records):
+        feet = bottom_center(rec.tracks.xyxy)
+        players = [
+            PlayerSnapshot(
+                track_id=int(tid),
+                team=teams[int(tid)],
+                pitch_xy=rec.foot_pitch[k] if np.isfinite(rec.foot_pitch[k]).all() else None,
+                image_xy=feet[k],
+                box_height_px=float(rec.tracks.xyxy[k, 3] - rec.tracks.xyxy[k, 1]),
+            )
+            for k, tid in enumerate(rec.tracks.track_ids)
+            if int(tid) in teams
+            and roles.get(int(tid)) in _TEAM_ROLES
+            and rec.tracks.xyxy[k, 3] > rec.tracks.xyxy[k, 1]
+        ]
+        out.append(tracker.update(ball.pitch_xy[i], ball.image_xy[i], players))
+    return out
+
+
+def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
+    scan: Scan,
+    roles: dict[int, Role],
+    teams: dict[int, int],
+    series: dict[int, TrackSeries],
+    fps: float,
+    cfg: PipelineConfig,
+) -> Analysis:
+    """Ball recovery, speeds, possession and the clip summary."""
+    ball = recover_ball(scan, fps, cfg)
+    speeds: list[dict[int, float]] = [{} for _ in scan.records]
+    for tid, s in series.items():
+        if roles[tid] not in _TEAM_ROLES:
+            continue
+        for frame, v in zip(s.frames, speeds_kmh(s, fps, cfg.metrics), strict=True):
+            if math.isfinite(v):
+                speeds[int(frame)][tid] = float(v)
+    possession = _possession(scan, ball, teams, roles, cfg)
+    stats = build_clip_stats(series, teams, roles, possession, fps, cfg.metrics)
+    return Analysis(
+        roles=roles,
+        teams=teams,
+        series=series,
+        speeds=speeds,
+        ball=ball,
+        possession=possession,
+        stats=stats,
+    )
