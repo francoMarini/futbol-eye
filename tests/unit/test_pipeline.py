@@ -292,6 +292,18 @@ def test_role_flicker_keeps_majority_role_and_team(
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
+def test_lone_goalkeeper_gets_team_zero(tmp_path: Path) -> None:
+    people = (Person(5, Role.GOALKEEPER, YELLOW, 20, 50),)
+    clip = _write_clip(tmp_path / "keeper.avi", people=people)
+    result = _run(tmp_path, _components(people=people), clip=clip)
+
+    stats = _stats(result)
+    assert [(t.track_id, t.team) for t in stats.tracks] == [(5, 0)]
+    assert stats.possession == {0: 1.0}
+    assert all(p.team == 0 for f in _radar(result).frames for p in f.players)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
 def test_degraded_mode_without_keypoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _spy_draw_frame(monkeypatch)
     result = _run(tmp_path, _components(keypoints=NullKeypointDetector()))

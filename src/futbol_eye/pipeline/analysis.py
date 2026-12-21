@@ -144,7 +144,8 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
 
     Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
     players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
-    lacks a reliable pitch position.
+    lacks a reliable pitch position. When no player gets a team (no players, or no usable
+    crops), goalkeepers get team 0, like every track of a degenerate clustering.
     """
     players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
     sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
@@ -158,7 +159,10 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     )
     teams = clusterer.fit_predict_tracks(crops)
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
-    if keepers and teams:
+    if keepers and not teams:
+        # No player team to join (Review Focus 3): every track gets team 0.
+        teams.update(dict.fromkeys(keepers, 0))
+    elif keepers:
         teamed = sorted(teams)
         gk_m = _mean_positions(scan, series, keepers, pitch=True)
         pl_m = _mean_positions(scan, series, teamed, pitch=True)
