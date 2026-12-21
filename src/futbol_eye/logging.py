@@ -2,13 +2,18 @@
 
 import logging as stdlib_logging
 import sys
+from typing import Literal, get_args
 
 import structlog
 
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
-def configure_logging(level: str = "INFO", json: bool = True) -> None:
+
+def configure_logging(level: LogLevel = "INFO", json: bool = True) -> None:
     """Configure structlog to write JSON (or console) lines to stdout."""
-    numeric = stdlib_logging.getLevelNamesMapping()[level.upper()]
+    numeric = stdlib_logging.getLevelNamesMapping().get(level)
+    if level not in get_args(LogLevel) or numeric is None:
+        raise ValueError(f"Unknown log level {level!r}; expected one of {get_args(LogLevel)}")
     renderer: structlog.typing.Processor = (
         structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer(colors=False)
     )
@@ -26,7 +31,6 @@ def configure_logging(level: str = "INFO", json: bool = True) -> None:
     )
 
 
-def get_logger(name: str) -> structlog.stdlib.BoundLogger:
-    """Return a logger bound with the given name."""
-    logger: structlog.stdlib.BoundLogger = structlog.get_logger(name)
-    return logger
+def get_logger(name: str) -> structlog.typing.FilteringBoundLogger:
+    """Return a logger bound with the given name under the `logger` key."""
+    return structlog.get_logger().bind(logger=name)  # type: ignore[no-any-return]
