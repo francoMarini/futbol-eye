@@ -57,7 +57,12 @@ class HomographyTracker:
         self._frames_held = 0
 
     def update(self, t: float, fit: HomographyFit | None, scene_cut: bool) -> FrameHomography:
-        """Advance one frame at time `t` (s) and return its homography state."""
+        """Advance one frame at time `t` (s) and return its homography state.
+
+        Call exactly once per frame. The hold counts `update` calls, so it lasts
+        `hold_s * fps` calls. There is no previous frame at frame 0, so the caller passes
+        `scene_cut=False` there.
+        """
         if scene_cut:
             self._reset()
         if fit is not None and fit.is_reliable(self._cfg):

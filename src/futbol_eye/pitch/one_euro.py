@@ -47,7 +47,7 @@ class OneEuroFilter:
         if dt <= 0:
             return self._x.copy()
         raw_dx = (sample - self._x) / dt
-        a_d = _alpha(dt, np.float64(self._d_cutoff))
+        a_d = _alpha(dt, self._d_cutoff)
         dx = a_d * raw_dx + (1.0 - a_d) * self._dx
         cutoff = self._min_cutoff + self._beta * np.abs(dx)
         a = _alpha(dt, cutoff)
@@ -56,7 +56,7 @@ class OneEuroFilter:
         return filtered.copy()
 
 
-def _alpha(dt: float, cutoff: FloatArray | np.float64) -> FloatArray:
+def _alpha(dt: float, cutoff: FloatArray | float) -> FloatArray:
     """Smoothing factor for a low-pass filter with the given cutoff (Hz), scalar or array."""
     tau = 1.0 / (2.0 * math.pi * np.asarray(cutoff, dtype=np.float64))
     return np.asarray(1.0 / (1.0 + tau / dt), dtype=np.float64)
