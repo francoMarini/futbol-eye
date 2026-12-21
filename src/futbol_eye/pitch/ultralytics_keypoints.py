@@ -36,9 +36,8 @@ class UltralyticsKeypointDetector(KeypointDetector):
     def detect(self, frame: NDArray[np.uint8]) -> tuple[FloatArray, FloatArray]:
         xy = np.zeros((NUM_KEYPOINTS, 2))
         conf = np.zeros(NUM_KEYPOINTS)
-        result = self._model.predict(frame, imgsz=self._imgsz, conf=self._box_conf, verbose=False)[
-            0
-        ]
+        results = self._model.predict(frame, imgsz=self._imgsz, conf=self._box_conf, verbose=False)
+        result = results[0]
         keypoints = result.keypoints
         boxes = result.boxes
         if keypoints is None or boxes is None or len(boxes) == 0 or keypoints.conf is None:
