@@ -124,6 +124,8 @@ omit = [
     "*/futbol_eye/training/evaluate.py",
     # reason: Hugging Face Hub adapter, needs the train extra and HF_TOKEN; run by the owner.
     "*/futbol_eye/training/hub_adapter.py",
+    # reason: Ultralytics YOLO26 inference adapter, needs the ml extra and weights; covered by tests/integration.
+    "*/futbol_eye/detection/ultralytics_detector.py",
 ]
 
 [tool.coverage.report]
