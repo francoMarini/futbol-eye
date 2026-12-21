@@ -2,7 +2,9 @@ import pytest
 from pydantic import ValidationError
 
 from futbol_eye.config import (
+    DetectionConfig,
     MetricsConfig,
+    PipelineConfig,
     PitchConfig,
     RenderConfig,
     Settings,
@@ -72,3 +74,16 @@ def test_rejects_low_conf_above_high_conf() -> None:
 def test_rejects_min_inliers_below_min_points() -> None:
     with pytest.raises(ValidationError):
         PitchConfig(min_points=6, min_inliers=4)
+
+
+def test_rejects_unknown_field() -> None:
+    with pytest.raises(ValidationError):
+        MetricsConfig(max_speed=1)  # type: ignore[call-arg]
+
+
+def test_rejects_detection_conf_above_low_conf_threshold() -> None:
+    with pytest.raises(ValidationError, match=r"detection\.conf"):
+        PipelineConfig(
+            detection=DetectionConfig(conf=0.3),
+            tracking=TrackingConfig(low_conf_det_threshold=0.1),
+        )
