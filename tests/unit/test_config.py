@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from futbol_eye.config import (
-    DetectionConfig,
     MetricsConfig,
     PipelineConfig,
     PitchConfig,
@@ -74,9 +73,10 @@ def test_rejects_out_of_range_colour_channel() -> None:
         RenderConfig(referee_color_bgr=(300, -1, 0))
 
 
-def test_rejects_low_conf_above_high_conf() -> None:
+def test_tracking_requires_at_least_one_matched_frame() -> None:
+    assert TrackingConfig().minimum_consecutive_frames == 2
     with pytest.raises(ValidationError):
-        TrackingConfig(low_conf_det_threshold=0.9, high_conf_det_threshold=0.6)
+        TrackingConfig(minimum_consecutive_frames=0)
 
 
 def test_rejects_min_inliers_below_min_points() -> None:
@@ -87,14 +87,6 @@ def test_rejects_min_inliers_below_min_points() -> None:
 def test_rejects_unknown_field() -> None:
     with pytest.raises(ValidationError):
         MetricsConfig(max_speed=1)  # type: ignore[call-arg]
-
-
-def test_rejects_detection_conf_above_low_conf_threshold() -> None:
-    with pytest.raises(ValidationError, match=r"detection\.conf"):
-        PipelineConfig(
-            detection=DetectionConfig(conf=0.3),
-            tracking=TrackingConfig(low_conf_det_threshold=0.1),
-        )
 
 
 def test_yaml_file_overrides_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

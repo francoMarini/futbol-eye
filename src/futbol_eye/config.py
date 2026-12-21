@@ -45,9 +45,6 @@ class TrackingConfig(_Frozen):
         le=1,
         description="ByteTrack: confidence above which a detection is 'high'.",
     )
-    low_conf_det_threshold: float = Field(
-        default=0.1, ge=0, le=1, description="ByteTrack: minimum confidence of a 'low' detection."
-    )
     track_activation_threshold: float = Field(
         default=0.7, ge=0, le=1, description="ByteTrack: confidence needed to start a new track."
     )
@@ -57,12 +54,10 @@ class TrackingConfig(_Frozen):
     minimum_iou_threshold: float = Field(
         default=0.1, ge=0, le=1, description="ByteTrack: minimum IoU to associate a detection."
     )
-
-    @model_validator(mode="after")
-    def _low_not_above_high(self) -> Self:
-        if self.low_conf_det_threshold > self.high_conf_det_threshold:
-            raise ValueError("low_conf_det_threshold must be <= high_conf_det_threshold")
-        return self
+    minimum_consecutive_frames: PositiveInt = Field(
+        default=2,
+        description="Frames a new track must be matched before it gets an id.",
+    )
 
 
 class TeamsConfig(_Frozen):
@@ -250,16 +245,6 @@ class PipelineConfig(_Frozen):
         le=1,
         description="Share of frames with reliable homography needed for demo.",
     )
-
-    @model_validator(mode="after")
-    def _detector_feeds_low_band(self) -> Self:
-        # ByteTrack's second association pass needs detections in the low-confidence band.
-        if self.detection.conf > self.tracking.low_conf_det_threshold:
-            raise ValueError(
-                "detection.conf must be <= tracking.low_conf_det_threshold, "
-                "or ByteTrack never sees the low-confidence band"
-            )
-        return self
 
 
 class ModelsConfig(_Frozen):

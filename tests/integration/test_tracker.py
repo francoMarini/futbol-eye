@@ -77,16 +77,20 @@ def test_empty_detections_give_empty_tracks() -> None:
     assert len(adapter.update(Detections.empty())) == 0
 
 
+def _confirmed_id(adapter: ByteTrackAdapter, x: float) -> int:
+    """Feed one stationary person at `x` until it is a confirmed track; return its id."""
+    for _ in range(10):
+        tracks = adapter.update(_dets([_box(x, 200.0)], [Role.PLAYER]))
+    assert len(tracks) == 1
+    return int(tracks.track_ids[0])
+
+
 def test_reset_clears_ids() -> None:
     adapter = ByteTrackAdapter(TrackingConfig(), fps=FPS)
-    for _ in range(10):
-        before = adapter.update(_dets([_box(100.0, 200.0)], [Role.PLAYER]))
-    assert len(before) == 1
-    # Burn extra ids so a fresh allocator is distinguishable from a continuing one.
-    for i in range(10):
-        adapter.update(_dets([_box(100.0, 200.0), _box(400.0 + 60 * i, 400.0)], [Role.PLAYER] * 2))
+    first = _confirmed_id(adapter, 100.0)
+    # A second person elsewhere gets a new id, so the counter has moved past `first`.
+    second = _confirmed_id(adapter, 600.0)
+    assert second != first
     adapter.reset()
-    for _ in range(10):
-        after = adapter.update(_dets([_box(100.0, 200.0)], [Role.PLAYER]))
-    assert len(after) == 1
-    assert int(after.track_ids[0]) == int(before.track_ids[0])
+    # Without a reset the next new person would get a third id; after it, ids start over.
+    assert _confirmed_id(adapter, 900.0) == first

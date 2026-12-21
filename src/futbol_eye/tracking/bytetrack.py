@@ -32,6 +32,7 @@ class ByteTrackAdapter(Tracker):
             ),
             frame_rate=self._fps,
             track_activation_threshold=self._cfg.track_activation_threshold,
+            minimum_consecutive_frames=self._cfg.minimum_consecutive_frames,
             minimum_iou_threshold=self._cfg.minimum_iou_threshold,
             high_conf_det_threshold=self._cfg.high_conf_det_threshold,
         )

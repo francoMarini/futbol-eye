@@ -23,8 +23,10 @@ package (`ByteTrackTracker`, Apache-2.0).
   `trackers.ByteTrackTracker`. We write none of it. The adapter only filters to player,
   goalkeeper and referee, converts to `supervision.Detections`, carries each box's role
   through the tracker and drops boxes that are not yet confirmed tracks.
-- The tracker thresholds come from `TrackingConfig`. The lost-track buffer is configured in
-  seconds and converted to frames from the clip's frame rate, never hard-coded.
+- Every tracker setting the adapter passes comes from `TrackingConfig`: the high-confidence and
+  activation thresholds, the minimum IoU and the minimum consecutive frames. The lost-track
+  buffer is configured in seconds and converted to frames from the clip's frame rate, never
+  hard-coded. `trackers` has no separate low-confidence threshold, so there is no such setting.
 - The ball is not tracked. Short gaps in ball detection are filled by interpolation in
   `futbol_eye.ball`.
 - `trackers` is pinned (`trackers==2.7.1`) because the package is in beta and its signatures
