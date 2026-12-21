@@ -126,6 +126,8 @@ omit = [
     "*/futbol_eye/training/hub_adapter.py",
     # reason: Ultralytics YOLO26 inference adapter, needs the ml extra and weights; covered by tests/integration.
     "*/futbol_eye/detection/ultralytics_detector.py",
+    # reason: Ultralytics pose adapter, needs the ml extra and weights; covered by tests/integration.
+    "*/futbol_eye/pitch/ultralytics_keypoints.py",
 ]
 
 [tool.coverage.report]
