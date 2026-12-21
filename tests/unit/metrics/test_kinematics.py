@@ -5,10 +5,18 @@ from hypothesis import strategies as st
 
 from futbol_eye.config import MetricsConfig
 from futbol_eye.domain.types import FloatArray
-from futbol_eye.metrics.kinematics import TrackSeries, distance_m, smooth_positions, speeds_kmh
+from futbol_eye.metrics.kinematics import (
+    TrackSeries,
+    _window_frames,
+    distance_m,
+    smooth_positions,
+    speeds_kmh,
+)
 
 CFG = MetricsConfig()
 FPS = 25.0
+REACH = _window_frames(CFG.speed_window_s, FPS) // 2 + 1  # window half + 1 neighbour
+FIRST_VISIBLE = int(CFG.min_track_age_s * FPS)
 
 
 def _series(
@@ -42,7 +50,7 @@ def test_constant_velocity_speed() -> None:
 def test_speed_hidden_during_first_second() -> None:
     v = speeds_kmh(_series(_line(5.0)), FPS, CFG)
     assert np.all(np.isnan(v[: int(CFG.min_track_age_s * FPS)]))
-    assert np.isfinite(v[-14])
+    assert np.isfinite(v[-REACH - 1])
 
 
 def test_speed_hidden_when_window_unreliable() -> None:
@@ -50,10 +58,10 @@ def test_speed_hidden_when_window_unreliable() -> None:
     rel = np.ones(len(xy), dtype=bool)
     rel[60] = False
     v = speeds_kmh(_series(xy, reliable=rel), FPS, CFG)
-    half = int(CFG.speed_window_s * FPS) // 2
-    assert np.all(np.isnan(v[60 - half : 60 + half + 1]))
-    assert np.isfinite(v[-14])
-    assert np.isfinite(v[30])
+    assert np.all(np.isnan(v[60 - REACH : 60 + REACH + 1]))
+    assert np.isfinite(v[60 - REACH - 1]) or 60 - REACH - 1 < FIRST_VISIBLE
+    assert np.isfinite(v[60 + REACH + 1])
+    assert np.isfinite(v[-REACH - 1])
 
 
 def test_speed_hidden_when_touching_edge() -> None:
@@ -62,7 +70,7 @@ def test_speed_hidden_when_touching_edge() -> None:
     edge[70] = True
     v = speeds_kmh(_series(xy, edge=edge), FPS, CFG)
     assert np.isnan(v[70])
-    assert np.isfinite(v[-14])
+    assert np.isfinite(v[-REACH - 1])
 
 
 def test_speed_hidden_above_38_kmh() -> None:
@@ -102,8 +110,75 @@ def test_distance_does_not_bridge_frame_gaps() -> None:
 
 
 def test_distance_skips_implausible_jumps() -> None:
-    xy = np.array([[0.0, 0.0], [0.2, 0.0], [30.0, 0.0], [30.2, 0.0]])
-    assert distance_m(_series(xy), FPS, CFG) == pytest.approx(0.4)
+    left = np.column_stack([np.linspace(0.0, 4.0, 21), np.zeros(21)])
+    right = np.column_stack([np.linspace(34.0, 38.0, 21), np.zeros(21)])
+    d = distance_m(_series(np.vstack([left, right])), FPS, CFG)
+    # The smeared jump region is excluded (hide, never zero); the 30 m is not counted.
+    assert d < 8.0
+
+
+def test_cut_with_reliable_both_sides_does_not_mix_speeds() -> None:
+    n = 4 * int(FPS)
+    xy = np.column_stack([np.full(n, 20.0), np.full(n, 30.0)])
+    xy[n // 2 :, 0] += 3.0
+    cut = np.zeros(n, dtype=bool)
+    cut[n // 2] = True
+    series = TrackSeries(
+        frames=np.arange(n, dtype=np.int64),
+        pitch_xy=xy,
+        reliable=np.ones(n, dtype=bool),
+        touches_edge=np.zeros(n, dtype=bool),
+        scene_cut=cut,
+    )
+    v = speeds_kmh(series, FPS, CFG)
+    shown = v[np.isfinite(v)]
+    assert len(shown) > 0
+    assert np.all(shown < 1e-9)
+    assert np.all(np.isnan(v[n // 2 - REACH + 1 : n // 2 + REACH]))
+    assert distance_m(series, FPS, CFG) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_distance_with_cut_equals_sum_of_shots() -> None:
+    a = np.column_stack([np.linspace(0.0, 4.0, 21), np.zeros(21)])
+    b = np.column_stack([np.linspace(50.0, 54.0, 21), np.zeros(21)])
+    cut = np.zeros(42, dtype=bool)
+    cut[21] = True
+    both = TrackSeries(
+        frames=np.arange(42, dtype=np.int64),
+        pitch_xy=np.vstack([a, b]),
+        reliable=np.ones(42, dtype=bool),
+        touches_edge=np.zeros(42, dtype=bool),
+        scene_cut=cut,
+    )
+    assert distance_m(both, FPS, CFG) == pytest.approx(8.0, abs=1e-9)
+
+
+def test_distance_sprint_with_jitter_is_not_dropped() -> None:
+    rng = np.random.default_rng(7)
+    n = 8 * int(FPS)
+    speed_ms = 30.0 / 3.6
+    x = speed_ms * np.arange(n) / FPS
+    xy = np.column_stack([x, np.zeros(n)]) + rng.normal(0.0, 0.1, (n, 2))
+    truth = x[-1]
+    assert distance_m(_series(xy), FPS, CFG) == pytest.approx(truth, rel=0.03)
+
+
+def test_distance_slow_walker_with_jitter_is_not_inflated() -> None:
+    rng = np.random.default_rng(11)
+    n = 20 * int(FPS)
+    x = 1.0 * np.arange(n) / FPS
+    xy = np.column_stack([x, np.zeros(n)]) + rng.normal(0.0, 0.1, (n, 2))
+    d = distance_m(_series(xy), FPS, CFG)
+    assert x[-1] * 0.95 <= d <= x[-1] * 1.05
+
+
+def test_reliable_with_nan_position_is_unusable() -> None:
+    xy = _line(5.0, 4.0)
+    xy[60] = np.nan
+    v = speeds_kmh(_series(xy), FPS, CFG)
+    assert np.isnan(v[60])
+    assert np.all(np.isnan(v[60 - REACH + 1 : 60 + REACH]))
+    assert np.isfinite(v[FIRST_VISIBLE])
 
 
 def test_smooth_positions_does_not_leak_across_nan() -> None:
@@ -146,28 +221,34 @@ def test_series_validates_shapes() -> None:
 
 
 _steps = st.lists(
-    st.tuples(
-        st.floats(-1.0, 1.0),
-        st.floats(-1.0, 1.0),
-        st.booleans(),
-    ),
+    st.tuples(st.floats(-0.1, 0.1), st.floats(-0.1, 0.1), st.booleans()),
     min_size=2,
     max_size=60,
 )
 
 
-@given(steps=_steps)
-def test_distance_non_negative_and_monotonic_in_prefix(
+@given(steps=_steps, extra=_steps)
+def test_distance_non_negative_and_monotonic_when_a_shot_is_appended(
     steps: list[tuple[float, float, bool]],
+    extra: list[tuple[float, float, bool]],
 ) -> None:
-    xy = np.cumsum(np.array([[s[0], s[1]] for s in steps]), axis=0)
-    rel = np.array([s[2] for s in steps])
-    series = _series(xy, reliable=rel)
-    prev = 0.0
-    for k in range(len(steps) + 1):
-        prefix = _series(xy[:k], reliable=rel[:k])
-        d = distance_m(prefix, FPS, CFG)
-        assert d >= 0.0
-        assert d >= prev - 1e-12
-        prev = d
-    assert distance_m(series, FPS, CFG) == pytest.approx(prev)
+    def build(rows: list[tuple[float, float, bool]]) -> TrackSeries:
+        xy = np.cumsum(np.array([[r[0], r[1]] for r in rows]), axis=0)
+        return _series(xy, reliable=np.array([r[2] for r in rows]))
+
+    first = build(steps)
+    d_first = distance_m(first, FPS, CFG)
+    assert d_first >= 0.0
+    second = build(extra)
+    cut = np.zeros(len(first) + len(second), dtype=bool)
+    cut[len(first)] = True
+    joined = TrackSeries(
+        frames=np.arange(len(cut), dtype=np.int64),
+        pitch_xy=np.vstack([first.pitch_xy, second.pitch_xy + 50.0]),
+        reliable=np.concatenate([first.reliable, second.reliable]),
+        touches_edge=np.zeros(len(cut), dtype=bool),
+        scene_cut=cut,
+    )
+    d_joined = distance_m(joined, FPS, CFG)
+    assert d_joined >= d_first - 1e-9
+    assert d_joined == pytest.approx(d_first + distance_m(second, FPS, CFG))

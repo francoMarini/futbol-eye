@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from futbol_eye.config import PitchConfig
+from futbol_eye.domain.timing import check_fps
 from futbol_eye.domain.types import FloatArray, HomographyStatus
 from futbol_eye.pitch.homography import HomographyFit, project
 from futbol_eye.pitch.one_euro import OneEuroFilter
@@ -43,8 +44,7 @@ class HomographyTracker:
         width, height = frame_size
         if width <= 0 or height <= 0:
             raise ValueError(f"frame_size must be positive (width, height), got {frame_size}")
-        if not math.isfinite(fps) or fps <= 0:
-            raise ValueError(f"fps must be positive and finite, got {fps}")
+        check_fps(fps)
         self._cfg = cfg
         self._corners = np.array(
             [[0, 0], [width, 0], [width, height], [0, height]], dtype=np.float64
