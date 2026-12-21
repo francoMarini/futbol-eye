@@ -143,3 +143,13 @@ def test_identity_equality_and_hash() -> None:
 def test_flat_empty_xyxy_is_reshaped() -> None:
     d = Detections(np.array([]), np.array([]), ())
     assert d.xyxy.shape == (0, 4)
+
+
+@pytest.mark.parametrize("shape", [(2, 8), (3, 0), (4,)])
+def test_bottom_center_rejects_bad_shape(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="xyxy must have shape"):
+        bottom_center(np.zeros(shape))
+
+
+def test_bottom_center_accepts_flat_empty() -> None:
+    assert bottom_center(np.array([])).shape == (0, 2)

@@ -29,6 +29,16 @@ class HomographyStatus(StrEnum):
     LOST = "lost"
 
 
+def _as_boxes(xyxy: FloatArray) -> FloatArray:
+    """Return a copied float64 (N, 4) array; accept the flat empty (0,) case."""
+    arr = np.array(xyxy, dtype=np.float64, copy=True)
+    if arr.shape == (0,):
+        arr = arr.reshape(0, _BOX_COORDS)
+    if arr.ndim != _BOX_NDIM or arr.shape[1] != _BOX_COORDS:
+        raise ValueError(f"xyxy must have shape (N, {_BOX_COORDS}), got {arr.shape}")
+    return arr
+
+
 @dataclass(frozen=True, eq=False)
 class _Boxes:
     """Shared validation and selection logic for per-box collections.
@@ -44,11 +54,7 @@ class _Boxes:
     roles: tuple[Role, ...]
 
     def __post_init__(self) -> None:
-        xyxy = np.array(self.xyxy, dtype=np.float64, copy=True)
-        if xyxy.shape == (0,):
-            xyxy = xyxy.reshape(0, _BOX_COORDS)
-        if xyxy.ndim != _BOX_NDIM or xyxy.shape[1] != _BOX_COORDS:
-            raise ValueError(f"xyxy must have shape (N, {_BOX_COORDS}), got {xyxy.shape}")
+        xyxy = _as_boxes(self.xyxy)
         n = len(xyxy)
         object.__setattr__(self, "xyxy", xyxy)
         for name, dtype in self._ARRAY_DTYPES.items():
@@ -114,5 +120,5 @@ class VideoInfo:
 
 def bottom_center(xyxy: FloatArray) -> FloatArray:
     """Bottom-centre point (x centre, y bottom) of each box, shape (N, 2)."""
-    xyxy = np.asarray(xyxy, dtype=np.float64).reshape(-1, 4)
+    xyxy = _as_boxes(xyxy)
     return np.stack([(xyxy[:, 0] + xyxy[:, 2]) / 2.0, xyxy[:, 3]], axis=1)
