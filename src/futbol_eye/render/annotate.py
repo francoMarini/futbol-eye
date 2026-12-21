@@ -29,6 +29,8 @@ _LABEL_THICKNESS = 1
 _LABEL_PADDING = 4
 _INTERPOLATED_BLEND = 0.5
 _MIN_PX = 1
+_BGR_CHANNELS = 3
+_FRAME_NDIM = 3
 
 
 def _scaled(base: float, height: int) -> int:
@@ -168,7 +170,7 @@ def draw_frame(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
     cfg: RenderConfig,
 ) -> NDArray[np.uint8]:
     """Return a new annotated copy of a BGR `frame`; the input is never modified."""
-    if frame.ndim != 3 or frame.shape[2] != 3 or frame.dtype != np.uint8:  # noqa: PLR2004
+    if frame.ndim != _FRAME_NDIM or frame.shape[2] != _BGR_CHANNELS or frame.dtype != np.uint8:
         raise ValueError(f"frame must be uint8 (H, W, 3), got {frame.dtype} {frame.shape}")
     scene = np.ascontiguousarray(frame).copy()
     _draw_boxes(scene, tracks, teams, speeds_kmh, cfg)

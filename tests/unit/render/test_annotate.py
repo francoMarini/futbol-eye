@@ -51,6 +51,21 @@ def test_box_drawn_in_team_colour() -> None:
     assert tuple(out[100, 100]) == CFG.team_colors_bgr[1]
 
 
+def test_two_players_each_get_their_team_colour() -> None:
+    tracks = Tracks(
+        xyxy=np.array([[10.0, 10.0, 60.0, 110.0], [200.0, 10.0, 250.0, 110.0]]),
+        confidence=np.ones(2),
+        roles=(Role.PLAYER, Role.PLAYER),
+        track_ids=np.array([1, 2]),
+    )
+    out = _draw(_frame(), tracks, {1: 0, 2: 1})
+    assert tuple(out[60, 10]) == CFG.team_colors_bgr[0]
+    assert tuple(out[60, 200]) == CFG.team_colors_bgr[1]
+    swapped = _draw(_frame(), tracks, {1: 1, 2: 0})
+    assert tuple(swapped[60, 10]) == CFG.team_colors_bgr[1]
+    assert tuple(swapped[60, 200]) == CFG.team_colors_bgr[0]
+
+
 def test_unknown_team_uses_referee_colour() -> None:
     out = _draw(_frame(), _tracks(), {})
     assert tuple(out[100, 100]) == CFG.referee_color_bgr

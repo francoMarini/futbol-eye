@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveFloat, PositiveInt
 
 from futbol_eye.domain.types import HomographyStatus, Role
 from futbol_eye.metrics.summary import ClipStats
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION: Literal["1"] = "1"
 
 Point = tuple[float, float]
 Polygon = Annotated[tuple[Point, Point, Point, Point], Field(description="4 [x, y] points")]
@@ -47,7 +47,7 @@ class RadarFrame(_Doc):
 
 
 class RadarDoc(_Doc):
-    schema_version: str = SCHEMA_VERSION
+    schema_version: Literal["1"] = SCHEMA_VERSION
     fps: PositiveFloat
     pitch: PitchSize
     frames: list[RadarFrame]
@@ -76,7 +76,7 @@ class TrackDoc(_Doc):
 
 
 class StatsDoc(_Doc):
-    schema_version: str = SCHEMA_VERSION
+    schema_version: Literal["1"] = SCHEMA_VERSION
     clip: ClipInfo
     models: ModelsInfo
     pipeline_version: str

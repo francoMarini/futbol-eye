@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import math
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +16,8 @@ from numpy.typing import NDArray
 
 _BGR_CHANNELS = 3
 _STDERR_TAIL_CHARS = 2000
+# Seconds to wait for ffmpeg to exit after its input pipe broke, before killing it.
+_WAIT_TIMEOUT_S = 10.0
 # libx264 with yuv420p needs even dimensions: pad odd sizes by one pixel (bottom/right).
 PAD_FILTER = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
 
@@ -45,7 +49,7 @@ class H264Writer:
         width, height = size
         if width <= 0 or height <= 0:
             raise ValueError(f"size must be positive, got {size}")
-        if not fps > 0:
+        if not (math.isfinite(fps) and fps > 0):
             raise ValueError(f"fps must be positive, got {fps}")
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
@@ -57,9 +61,14 @@ class H264Writer:
 
     def __enter__(self) -> Self:
         self._stderr = tempfile.TemporaryFile()
-        self._proc = subprocess.Popen(
-            self._args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._stderr
-        )
+        try:
+            self._proc = subprocess.Popen(
+                self._args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._stderr
+            )
+        except BaseException:
+            self._stderr.close()
+            self._stderr = None
+            raise
         return self
 
     def _stderr_tail(self) -> str:
@@ -67,6 +76,17 @@ class H264Writer:
             return ""
         self._stderr.seek(0)
         return self._stderr.read().decode(errors="replace")[-_STDERR_TAIL_CHARS:].strip()
+
+    def _reap(self, proc: subprocess.Popen[bytes]) -> None:
+        """Close the pipe and wait for ffmpeg; kill it if it does not exit in time."""
+        with contextlib.suppress(OSError):
+            if proc.stdin is not None:
+                proc.stdin.close()
+        try:
+            proc.wait(timeout=_WAIT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
     def write(self, frame: NDArray[np.uint8]) -> None:
         proc = self._proc
@@ -80,9 +100,9 @@ class H264Writer:
                 f"frame shape must be {(height, width, _BGR_CHANNELS)}, got {frame.shape}"
             )
         try:
-            proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+            proc.stdin.write(np.ascontiguousarray(frame).data)
         except BrokenPipeError as exc:
-            proc.wait()
+            self._reap(proc)
             raise RuntimeError(f"ffmpeg exited early: {self._stderr_tail()}") from exc
 
     def __exit__(
@@ -95,14 +115,15 @@ class H264Writer:
         assert proc is not None
         try:
             if exc_type is not None:
+                with contextlib.suppress(OSError):
+                    if proc.stdin is not None:
+                        proc.stdin.close()
                 proc.kill()
                 proc.wait()
                 return
-            try:
+            with contextlib.suppress(OSError):
                 if proc.stdin is not None:
                     proc.stdin.close()
-            except BrokenPipeError:
-                pass
             code = proc.wait()
             if code != 0:
                 raise RuntimeError(f"ffmpeg exited with code {code}: {self._stderr_tail()}")

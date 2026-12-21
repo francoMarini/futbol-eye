@@ -33,7 +33,14 @@ def test_all_zero_team_still_gets_a_panel(tmp_path: Path) -> None:
     # The empty panel holds only pitch colour and lines: no heat colours.
     panel1 = a[:, b.shape[1] + 12 :]
     assert panel1.shape == b.shape
-    assert not np.array_equal(panel1, b)
+
+    def heat_pixels(img: np.ndarray) -> int:
+        # JET colours are saturated blue/cyan/red; pitch and line colours are not.
+        mx, mn = img.max(axis=2).astype(int), img.min(axis=2).astype(int)
+        return int(((mx - mn) > 150).sum())
+
+    assert heat_pixels(b) > 0
+    assert heat_pixels(panel1) == 0
 
 
 def test_nan_heatmap_does_not_crash(tmp_path: Path) -> None:
