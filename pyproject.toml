@@ -1,0 +1,113 @@
+[project]
+name = "futbol-eye"
+version = "0.1.0"
+description = "Turns short broadcast football clips into an annotated video, a radar and a summary."
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2",
+    "opencv-python-headless>=4.10",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.4",
+    "pyyaml>=6",
+    "structlog>=24",
+    "typer>=0.12",
+    "fastapi>=0.110",
+    "uvicorn>=0.30",
+    "rq>=2",
+    "redis>=5",
+    "supervision>=0.31",
+]
+
+[project.optional-dependencies]
+ml = [
+    "torch",
+    "ultralytics",
+    "transformers",
+    "umap-learn",
+    "trackers",
+]
+train = [
+    "roboflow",
+    "wandb",
+    "huggingface_hub",
+]
+
+[project.scripts]
+futbol-eye = "futbol_eye.cli:app"
+
+[dependency-groups]
+dev = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "pytest-cov",
+    "hypothesis",
+    "pre-commit",
+    "playwright",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/futbol_eye"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+target-version = "py312"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "PL", "PT"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/futbol_eye"]
+
+[[tool.mypy.overrides]]
+# Adapter packages ship without complete type information.
+module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration and not e2e and not space' --strict-markers"
+filterwarnings = [
+    # Third-party: typer still imports click helpers deprecated in click 8.2+.
+    "ignore:'click.utils.get_binary_stream' is deprecated:DeprecationWarning:typer",
+    "ignore:'click.utils.get_text_stream' is deprecated:DeprecationWarning:typer",
+]
+markers = [
+    "integration: needs the ml extra, runs inside the Docker image",
+    "e2e: runs against the docker compose stack",
+    "space: Playwright smoke test of the static Space",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["futbol_eye"]
+# Adapters are appended here as they are created, each with a "# reason:" comment.
+omit = []
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true

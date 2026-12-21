@@ -1,0 +1,123 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from futbol_eye.config import (
+    DetectionConfig,
+    MetricsConfig,
+    PipelineConfig,
+    PitchConfig,
+    RenderConfig,
+    Settings,
+    TrackingConfig,
+    load_settings,
+)
+
+
+def test_defaults_match_spec() -> None:
+    s = Settings()
+    p = s.pipeline
+    assert p.detection.imgsz == 1280
+    assert p.pitch.keypoint_imgsz == 640
+    assert p.processing_height == 720
+    assert p.demo_min_reliable_share == 0.60
+    assert p.pitch.keypoint_conf == 0.5
+    assert p.pitch.min_points == 4
+    assert p.pitch.hold_s == 0.5
+    assert p.pitch.length_m == 105.0
+    assert p.pitch.width_m == 68.0
+    assert p.ball.max_gap_s == 1.0
+    assert p.metrics.speed_window_s == 1.0
+    assert p.metrics.min_track_age_s == 1.0
+    assert p.metrics.max_speed_kmh == 38.0
+    assert p.metrics.possession_radius_m == 1.5
+    assert p.metrics.summary_min_visible_s == 3.0
+    assert p.teams.crops_per_track == 5
+    assert p.teams.n_teams == 2
+    assert s.queue.job_ttl_s == 86400
+    assert s.api.max_clip_s == 30
+    assert s.api.max_input_height == 1080
+    assert s.models.detector_source == "hub"
+    assert s.models.detector_revision is None
+    assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
+    assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
+    assert p.ball.max_speed_kmh == 162.0
+    assert p.detection.conf == 0.1
+
+
+def test_env_override_nested(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FUTBOL_EYE_PIPELINE__METRICS__MAX_SPEED_KMH", "40")
+    assert Settings().pipeline.metrics.max_speed_kmh == 40.0
+
+
+def test_rejects_non_positive_thresholds() -> None:
+    with pytest.raises(ValidationError):
+        MetricsConfig(possession_radius_m=0)
+
+
+def test_models_are_frozen() -> None:
+    with pytest.raises(ValidationError):
+        Settings().pipeline.metrics.max_speed_kmh = 1.0  # type: ignore[misc]
+
+
+def test_load_settings_is_cached() -> None:
+    assert load_settings() is load_settings()
+
+
+def test_rejects_out_of_range_colour_channel() -> None:
+    with pytest.raises(ValidationError):
+        RenderConfig(referee_color_bgr=(300, -1, 0))
+
+
+def test_rejects_low_conf_above_high_conf() -> None:
+    with pytest.raises(ValidationError):
+        TrackingConfig(low_conf_det_threshold=0.9, high_conf_det_threshold=0.6)
+
+
+def test_rejects_min_inliers_below_min_points() -> None:
+    with pytest.raises(ValidationError):
+        PitchConfig(min_points=6, min_inliers=4)
+
+
+def test_rejects_unknown_field() -> None:
+    with pytest.raises(ValidationError):
+        MetricsConfig(max_speed=1)  # type: ignore[call-arg]
+
+
+def test_rejects_detection_conf_above_low_conf_threshold() -> None:
+    with pytest.raises(ValidationError, match=r"detection\.conf"):
+        PipelineConfig(
+            detection=DetectionConfig(conf=0.3),
+            tracking=TrackingConfig(low_conf_det_threshold=0.1),
+        )
+
+
+def test_yaml_file_overrides_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("pipeline:\n  metrics:\n    max_speed_kmh: 41\n")
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(cfg))
+    assert Settings().pipeline.metrics.max_speed_kmh == 41.0
+    assert Settings().pipeline.metrics.speed_window_s == 1.0
+
+
+def test_env_overrides_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("pipeline:\n  metrics:\n    max_speed_kmh: 41\n")
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("FUTBOL_EYE_PIPELINE__METRICS__MAX_SPEED_KMH", "42")
+    assert Settings().pipeline.metrics.max_speed_kmh == 42.0
+
+
+def test_configs_pipeline_yaml_equals_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = Path(__file__).parents[2] / "configs" / "pipeline.yaml"
+    assert path.is_file()
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(path))
+    assert Settings().pipeline == PipelineConfig()
+
+
+def test_missing_config_file_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = tmp_path / "nope.yaml"
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(missing))
+    with pytest.raises(FileNotFoundError, match=r"nope\.yaml"):
+        Settings()
