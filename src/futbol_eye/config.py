@@ -78,6 +78,13 @@ class TeamsConfig(_Frozen):
         lt=0.5,
         description="Fraction of the box trimmed on each side to isolate torso.",
     )
+    degenerate_embedding_rtol: PositiveFloat = Field(
+        default=1e-6,
+        description=(
+            "Embeddings whose rows all lie within this distance of their mean count as "
+            "identical, relative to max(1, norm of the mean) (relative)."
+        ),
+    )
     umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
     embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
 

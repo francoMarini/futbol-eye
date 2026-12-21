@@ -100,3 +100,40 @@ def test_rejects_invalid_n_teams() -> None:
 def test_fewer_crops_than_teams_all_team_zero() -> None:
     teams = _clusterer(n_teams=3).fit_predict_tracks({1: [solid(RED)], 2: [solid(BLUE)]})
     assert teams == {1: 0, 2: 0}
+
+
+class _ConstantEmbedder:
+    def __init__(self, vector: FloatArray) -> None:
+        self._vector = vector
+
+    def embed(self, crops: Sequence[NDArray[np.uint8]]) -> FloatArray:
+        return np.tile(self._vector, (len(crops), 1))
+
+
+_RNG_VECTOR = np.random.default_rng(5).normal(size=64).astype(np.float32).astype(np.float64)
+
+
+@pytest.mark.parametrize("vector", [np.full(8, 0.1), _RNG_VECTOR])
+@pytest.mark.parametrize("n_tracks", [6, 7, 9])
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_constant_float_embeddings_give_team_zero(
+    vector: FloatArray, n_tracks: int, seed: int
+) -> None:
+    clusterer = TeamClusterer(_ConstantEmbedder(vector), PcaReducer(2, seed), 2, seed)
+    crops = {i: [solid(RED)] * 3 for i in range(n_tracks)}
+    assert set(clusterer.fit_predict_tracks(crops).values()) == {0}
+
+
+def test_kits_still_split_with_float_embeddings() -> None:
+    class Scaled:
+        def embed(self, crops: Sequence[NDArray[np.uint8]]) -> FloatArray:
+            return FakeEmbedder().embed(crops) / 255.0 * 0.1 + 0.3
+
+    clusterer = TeamClusterer(Scaled(), PcaReducer(2, 0), 2, 0)
+    teams = clusterer.fit_predict_tracks(_kits())
+    assert teams[1] == teams[2] != teams[3] == teams[4]
+
+
+def test_rtol_is_configurable() -> None:
+    clusterer = TeamClusterer(FakeEmbedder(), PcaReducer(2, 0), 2, 0, degenerate_rtol=10.0)
+    assert set(clusterer.fit_predict_tracks(_kits()).values()) == {0}

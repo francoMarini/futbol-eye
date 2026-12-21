@@ -37,6 +37,7 @@ def test_defaults_match_spec() -> None:
     assert p.metrics.summary_min_visible_s == 3.0
     assert p.teams.crops_per_track == 5
     assert p.teams.n_teams == 2
+    assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30
     assert s.api.max_input_height == 1080

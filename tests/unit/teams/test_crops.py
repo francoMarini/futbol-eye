@@ -65,3 +65,17 @@ def test_sample_no_duplicates_and_deterministic() -> None:
 def test_sample_rejects_non_positive_k() -> None:
     with pytest.raises(ValueError, match="k"):
         sample_crops_per_track({1: [1, 2]}, k=0, seed=0)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_torso_crop_non_finite_box_is_empty(bad: float) -> None:
+    crop = torso_crop(_frame(), np.array([10.0, 10.0, bad, 50.0]), inset_fraction=0.2)
+    assert crop.shape == (0, 0, 3)
+    assert crop.dtype == np.uint8
+
+
+def test_torso_crop_is_a_copy() -> None:
+    frame = _frame()
+    crop = torso_crop(frame, np.array([40.0, 20.0, 80.0, 100.0]), inset_fraction=0.0)
+    crop[:] = 0
+    assert frame[25:30, 45:50].any()

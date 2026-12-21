@@ -21,13 +21,16 @@ def torso_crop(
 
     The torso is the upper half of the box. It is trimmed by `inset_fraction` of its own
     width on the left and right and of its own height at the top and bottom, then clipped to
-    the frame. `inset_fraction` must lie in [0, 0.5). A crop with no area (for example a box
-    entirely outside the frame) is returned as an empty (0, 0, 3) uint8 array.
+    the frame. The result is a copy, not a view of the frame.
+    `inset_fraction` must lie in [0, 0.5). A crop with no area (for example a box
+    entirely outside the frame, or a non-finite box) is returned as an empty (0, 0, 3) uint8 array.
     """
     if not 0.0 <= inset_fraction < _INSET_LIMIT:
-        msg = f"inset_fraction must be in [0, 0.5), got {inset_fraction}"
+        msg = f"inset_fraction must be in [0, {_INSET_LIMIT}), got {inset_fraction}"
         raise ValueError(msg)
     x1, y1, x2, y2 = (float(v) for v in xyxy)
+    if not all(math.isfinite(v) for v in (x1, y1, x2, y2)):
+        return np.empty((0, 0, 3), dtype=np.uint8)
     top, bottom = y1, y1 + (y2 - y1) / 2.0
     dx = (x2 - x1) * inset_fraction
     dy = (bottom - top) * inset_fraction
@@ -38,7 +41,7 @@ def torso_crop(
     lower = min(height, math.ceil(bottom - dy))
     if right <= left or lower <= upper:
         return np.empty((0, 0, 3), dtype=np.uint8)
-    return frame[upper:lower, left:right]
+    return frame[upper:lower, left:right].copy()
 
 
 def sample_crops_per_track(

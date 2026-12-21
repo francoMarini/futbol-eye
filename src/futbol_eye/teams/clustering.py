@@ -7,9 +7,12 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.cluster import KMeans
 
+from futbol_eye.config import TeamsConfig
+from futbol_eye.domain.types import FloatArray
 from futbol_eye.teams.protocols import Embedder, Reducer
 
 _FALLBACK_TEAM = 0
+_DEFAULT_RTOL = TeamsConfig().degenerate_embedding_rtol
 
 
 class TeamClusterer:
@@ -23,7 +26,15 @@ class TeamClusterer:
     embeddings than `n_teams` (identical kits, a single track) every track gets team 0.
     """
 
-    def __init__(self, embedder: Embedder, reducer: Reducer, n_teams: int, seed: int) -> None:
+    def __init__(
+        self,
+        embedder: Embedder,
+        reducer: Reducer,
+        n_teams: int,
+        seed: int,
+        *,
+        degenerate_rtol: float = _DEFAULT_RTOL,
+    ) -> None:
         if n_teams < 1:
             msg = f"n_teams must be >= 1, got {n_teams}"
             raise ValueError(msg)
@@ -31,6 +42,7 @@ class TeamClusterer:
         self._reducer = reducer
         self._n_teams = n_teams
         self._seed = seed
+        self._rtol = degenerate_rtol
 
     def fit_predict_tracks(
         self,
@@ -61,8 +73,22 @@ class TeamClusterer:
     def _crop_labels(self, crops: Sequence[NDArray[np.uint8]]) -> list[int]:
         if len(crops) < self._n_teams:
             return [_FALLBACK_TEAM] * len(crops)
-        reduced = self._reducer.fit_transform(self._embedder.embed(crops))
-        if len(np.unique(reduced, axis=0)) < self._n_teams:
+        embeddings = self._embedder.embed(crops)
+        if self._is_degenerate(embeddings):
             return [_FALLBACK_TEAM] * len(crops)
+        reduced = self._reducer.fit_transform(embeddings)
         model = KMeans(n_clusters=self._n_teams, random_state=self._seed, n_init="auto")
         return [int(lab) for lab in model.fit_predict(reduced)]
+
+    def _is_degenerate(self, embeddings: FloatArray) -> bool:
+        """True when the raw embeddings cannot form `n_teams` distinct groups.
+
+        Checked before reduction, because centring identical float rows leaves residuals
+        around 1e-17 that exact comparison would see as distinct. Rows count as identical when
+        every row is within `rtol * max(1, norm(mean))` of the mean.
+        """
+        if len(np.unique(embeddings, axis=0)) < self._n_teams:
+            return True
+        mean = embeddings.mean(axis=0)
+        spread = float(np.linalg.norm(embeddings - mean, axis=1).max())
+        return spread <= self._rtol * max(1.0, float(np.linalg.norm(mean)))

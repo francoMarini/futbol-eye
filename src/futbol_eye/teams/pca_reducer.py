@@ -26,7 +26,7 @@ class PcaReducer:
         n = min(self._n_components, n_samples, n_features)
         self._pca = PCA(n_components=n, random_state=self._seed)
         # Constant or single-row input makes sklearn divide 0 by 0 for the variance ratio.
-        with np.errstate(invalid="ignore", divide="ignore"):
+        with np.errstate(invalid="ignore"):
             out: FloatArray = self._pca.fit_transform(x)
         return out
 
