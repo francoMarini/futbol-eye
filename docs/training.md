@@ -1,6 +1,6 @@
 # Training guide
 
-This guide takes you through training the two FutbolEye models on Google Colab's free T4 GPU and publishing them to the Hugging Face Hub. You do not need ML experience. You follow the steps and run the cells in `notebooks/train_colab.ipynb`.
+This guide walks you through training the two FutbolEye models on Google Colab's free T4 GPU and publishing them to the Hugging Face Hub. You do not need ML experience: follow the steps and run the cells in `notebooks/train_colab.ipynb`.
 
 [Open the notebook in Colab](https://colab.research.google.com/github/francoMarini/futbol-eye/blob/main/notebooks/train_colab.ipynb)
 
@@ -42,14 +42,14 @@ The models are uploaded to your own Hugging Face namespace, as `<your-username>/
 
 ## Running the notebook
 
-Run the cells from top to bottom with Shift+Enter. Each code cell has a text cell above it that says what it does, how long it takes and what to do if it fails.
+Run the cells from top to bottom with Shift+Enter. The text cell above each code cell says what the code does, how long it takes and what to do if it fails.
 
 1. Setup: the four setup cells check the GPU, mount Drive, install the project and load your secrets. Colab asks for Drive access in a pop-up; accept it.
 2. `## Detection`: downloads the dataset and trains the detector. Expect several hours.
 3. `## Pitch keypoints`: the same for the pitch model.
 4. `## Evaluate & publish`: scores both models and uploads them.
 
-Run the two trainings in separate sessions if you can. Each section repeats its own setup cells, so a fresh runtime can start at any section. One training per session keeps you well inside the free-tier limits.
+Run the two trainings in separate sessions if you can. Each section repeats its own setup cells, so a fresh runtime can start at any section, and one training per session keeps you well inside the free-tier limits.
 
 Everything that matters is saved on Google Drive under `MyDrive/futbol-eye`: `runs/` for checkpoints and weights, `datasets/` for the downloaded data and `publish/` for the folders that go to the Hub. Make sure your Drive has a few gigabytes free.
 
@@ -61,13 +61,13 @@ Do not change the paths between attempts. A resume reads the dataset from the ex
 
 ## Free-tier limits
 
-Colab's free tier gives no guarantee. A T4 is usually available but not always, a session lasts at most roughly 12 hours and often less, idle sessions are cut, and heavy use can lock you out of GPUs for a day or more. After a lockout, wait and resume later. The checkpoints on Drive make that safe. Keep the browser tab open while training runs and check on it now and then.
+Colab's free tier gives no guarantee. A T4 is usually available but not always, a session lasts at most roughly 12 hours and often less, idle sessions are cut, and heavy use can lock you out of GPUs for a day or more. After a lockout, wait and resume later; the checkpoints on Drive make that safe. Keep the browser tab open while training runs and check on it now and then.
 
 ## Evaluate and publish
 
 In `## Evaluate & publish`, type your Hugging Face username in `HF_USER` and paste the URL of each W&B run into the two `WANDB_URL_*` variables. You get a run URL by opening the run in W&B and copying the address from the browser. The cell stops with an error while `HF_USER` is empty.
 
-Each publish cell asks `Publish <repo> to Hugging Face? This repo is public. [y/N]` and waits for you. Type `y` and press Enter to upload. Anything else cancels. The cell then writes the model card into the publish folder and uploads it. You confirm each of the two uploads yourself.
+Each publish cell asks `Publish <repo> to Hugging Face? This repo is public. [y/N]` and waits for you. Type `y` and press Enter to upload; anything else cancels. After the `y`, the cell writes the model card into the publish folder and uploads it. You confirm each of the two uploads yourself.
 
 ## Where to find the results
 
