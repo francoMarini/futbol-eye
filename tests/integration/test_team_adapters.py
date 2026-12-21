@@ -50,6 +50,16 @@ def test_siglip_embedding_shape(tmp_path: Path) -> None:
     assert out.dtype == np.float64
 
 
+def test_siglip_embeds_crops_one_or_three_px_tall(tmp_path: Path) -> None:
+    # 1 and 3 are also valid channel counts: the channel axis must not be guessed.
+    rng = np.random.default_rng(0)
+    thin = [np.full((height, 8, 3), BGR_RED, dtype=np.uint8) for height in (1, 3)]
+    crops = [_kit_crop(BGR_BLUE, rng), thin[0], _kit_crop(BGR_RED, rng), thin[1]]
+    out = _embedder(tmp_path).embed(crops)
+    assert out.shape == (len(crops), SIGLIP_DIM)
+    assert np.isfinite(out).all()
+
+
 def test_siglip_embedding_of_no_crops_is_empty(tmp_path: Path) -> None:
     assert _embedder(tmp_path).embed([]).shape == (0, SIGLIP_DIM)
 
