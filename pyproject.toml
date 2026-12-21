@@ -50,6 +50,7 @@ dev = [
     "hypothesis",
     "pre-commit",
     "playwright",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 
 [build-system]
@@ -114,7 +115,10 @@ markers = [
 branch = true
 source = ["futbol_eye"]
 # Adapters are appended here as they are created, each with a "# reason:" comment.
-omit = []
+omit = [
+    # reason: Roboflow SDK adapter, needs the train extra and an API key; exercised on Colab.
+    "*/futbol_eye/training/roboflow_adapter.py",
+]
 
 [tool.coverage.report]
 fail_under = 90
