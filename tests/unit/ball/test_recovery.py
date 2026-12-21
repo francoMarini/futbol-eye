@@ -82,17 +82,61 @@ def test_leading_and_trailing_gaps_not_extrapolated() -> None:
     assert out.interpolated.tolist() == [False] * 3 + [False, True, True, False] + [False] * 3
 
 
-def test_empty_and_all_missing_inputs() -> None:
-    for n in (0, 8):
-        track = BallTrack.missing(n)
-        for out in (
-            interpolate_gaps(track, FPS, CFG),
-            reject_outliers(track, FPS, DIAG, CFG),
-        ):
-            assert out.image_xy.shape == (n, 2)
-            assert np.isnan(out.image_xy).all()
-            assert np.isnan(out.pitch_xy).all()
-            assert not out.interpolated.any()
+@pytest.mark.parametrize("n", [0, 8])
+@pytest.mark.parametrize("op", ["interpolate", "reject"])
+def test_empty_and_all_missing_inputs(n: int, op: str) -> None:
+    track = BallTrack.missing(n)
+    out = (
+        interpolate_gaps(track, FPS, CFG)
+        if op == "interpolate"
+        else reject_outliers(track, FPS, DIAG, CFG)
+    )
+    assert out.image_xy.shape == (n, 2)
+    assert np.isnan(out.image_xy).all()
+    assert np.isnan(out.pitch_xy).all()
+    assert not out.interpolated.any()
+
+
+@pytest.mark.parametrize("fps", [0.0, -25.0, float("nan"), float("inf")])
+def test_invalid_fps_raises(fps: float) -> None:
+    track = _track(5, {0: (0.0, 0.0), 4: (1.0, 1.0)})
+    with pytest.raises(ValueError, match="fps"):
+        interpolate_gaps(track, fps, CFG)
+    with pytest.raises(ValueError, match="fps"):
+        reject_outliers(track, fps, DIAG, CFG)
+
+
+def test_outlier_run_of_three_frames_removed() -> None:
+    track = _track(10, {i: (float(i), 0.0) for i in range(10)})
+    track.pitch_xy[4:7] = (60.0, 0.0)
+    out = reject_outliers(track, FPS, DIAG, CFG)
+    assert np.isnan(out.image_xy[4:7]).all()
+    assert np.isnan(out.pitch_xy[4:7]).all()
+    assert np.isfinite(out.image_xy[[0, 1, 2, 3, 7, 8, 9]]).all()
+
+
+def test_run_longer_than_limit_is_a_real_move() -> None:
+    track = _track(20, {i: (float(i), 0.0) for i in range(20)})
+    track.pitch_xy[6:] = (60.0, 0.0)  # teleport: stays there for 14 frames
+    out = reject_outliers(track, FPS, DIAG, CFG)
+    assert np.isfinite(out.image_xy[6:]).all()
+    assert np.isfinite(out.image_xy[:6]).all()
+
+
+def test_bad_first_sample_does_not_poison_track() -> None:
+    track = _track(12, {i: (float(i), 0.0) for i in range(12)})
+    track.pitch_xy[0] = (60.0, 0.0)
+    out = reject_outliers(track, FPS, DIAG, CFG)
+    assert np.isnan(out.image_xy[0]).all()
+    assert np.isfinite(out.image_xy[1:]).all()
+
+
+def test_bad_leading_run_does_not_poison_track() -> None:
+    track = _track(16, {i: (float(i), 0.0) for i in range(16)})
+    track.pitch_xy[0:2] = (60.0, 0.0)
+    out = reject_outliers(track, FPS, DIAG, CFG)
+    assert np.isnan(out.image_xy[0:2]).all()
+    assert np.isfinite(out.image_xy[2:]).all()
 
 
 def test_pitch_stays_nan_when_endpoint_has_no_pitch() -> None:

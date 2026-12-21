@@ -95,6 +95,14 @@ class BallConfig(_Frozen):
         default=0.25,
         description="Largest frame-to-frame ball jump as a fraction of the frame diagonal.",
     )
+    max_outlier_run_s: PositiveFloat = Field(
+        default=0.2,
+        description=(
+            "Longest run of implausible ball detections treated as false, s. "
+            "0.2 s is 5 frames at 25 fps, about a head or a sideline ball being mistaken "
+            "for the ball; a longer run is taken as a real move and kept."
+        ),
+    )
 
 
 class PitchConfig(_Frozen):

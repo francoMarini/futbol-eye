@@ -45,6 +45,7 @@ def test_defaults_match_spec() -> None:
     assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
     assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
     assert p.ball.max_speed_kmh == 162.0
+    assert p.ball.max_outlier_run_s == 0.2
     assert p.detection.conf == 0.1
 
 

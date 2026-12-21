@@ -7,6 +7,7 @@ trailing gaps are never extrapolated.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -69,45 +70,59 @@ def select_ball(dets: Detections) -> FloatArray | None:
     return np.array([(box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0], dtype=np.float64)
 
 
-def _bad_pairs(
-    track: BallTrack, idx: NDArray[np.intp], fps: float, frame_diag: float, cfg: BallConfig
-) -> NDArray[np.bool_]:
-    """For each pair of consecutive observed frames, whether the jump is implausible.
-
-    Pitch-space speed is used when both points have a pitch position, otherwise the image-space
-    jump is compared with the frame-diagonal fraction, scaled by the frames elapsed.
-    """
-    frames = np.diff(idx).astype(np.float64)
-    image = track.image_xy[idx]
-    pitch = track.pitch_xy[idx]
-    image_dist = np.linalg.norm(np.diff(image, axis=0), axis=1)
-    pitch_dist = np.linalg.norm(np.diff(pitch, axis=0), axis=1)
-    has_pitch = np.isfinite(pitch_dist)
-    speed_kmh = pitch_dist / (frames / fps) * _KMH_PER_MS
-    bad_pitch = speed_kmh > cfg.max_speed_kmh
-    bad_image = image_dist > cfg.max_jump_frame_diag_fraction * frame_diag * frames
-    return np.where(has_pitch, bad_pitch, bad_image)
+def _check_fps(fps: float) -> None:
+    if not np.isfinite(fps) or fps <= 0:
+        raise ValueError(f"fps must be positive and finite, got {fps}")
 
 
 def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallConfig) -> BallTrack:
-    """Set isolated implausible ball positions to NaN.
+    """Set implausible ball positions to NaN with a single anchored walk.
 
-    A point is an outlier when the jump from the previous observed point and the jump to the
-    next one are both implausible (spike). The first and last points use their single neighbour,
-    and only when the track has at least three points, because with fewer it is impossible to
-    tell which of two inconsistent points is wrong. Runs of several consecutive outliers are not
-    detected.
+    The last accepted sample is the anchor. A sample is accepted when the jump from the anchor
+    is plausible for the frames elapsed: pitch-space speed against `max_speed_kmh` when both have
+    a pitch position, otherwise the image jump against `max_jump_frame_diag_fraction` times the
+    frame diagonal times the elapsed frames. Rejected samples become NaN.
+
+    If rejected samples span more than `max_outlier_run_s`, the ball really moved (or the anchor
+    was wrong): the walk re-anchors at the first sample of that run and continues from there.
+    A bad first sample is handled by skipping leading samples that disagree with their successor
+    and by dropping a leading chain no longer than the run limit when a re-anchor abandons it.
+    Tracks with fewer than three observed samples are returned unchanged, since it is impossible
+    to tell which of two inconsistent samples is wrong.
     """
-    observed = np.isfinite(track.image_xy).all(axis=1)
-    idx = np.flatnonzero(observed)
-    if len(idx) < _MIN_POINTS_FOR_EDGE_RULE:
+    _check_fps(fps)
+    idx = np.flatnonzero(np.isfinite(track.image_xy).all(axis=1))
+    n = len(idx)
+    if n < _MIN_POINTS_FOR_EDGE_RULE:
         return replace(track)
-    bad = _bad_pairs(track, idx, fps, frame_diag, cfg)
-    spike = np.zeros(len(idx), dtype=np.bool_)
-    spike[1:-1] = bad[:-1] & bad[1:]
-    spike[0] = bad[0] and not spike[1]
-    spike[-1] = bad[-1] and not spike[-2]
-    drop = idx[spike]
+    max_run = max(1, int(np.floor(cfg.max_outlier_run_s * fps + _FRAME_EPS)))
+    ok = _plausibility(track, idx, fps, frame_diag, cfg)
+
+    start = 0
+    while start < n - 1 and not ok(start, start + 1) and idx[start + 1] - idx[0] <= max_run:
+        start += 1
+    if start == n - 1 or not ok(start, start + 1):
+        start = 0
+    keep = np.zeros(n, dtype=np.bool_)
+    keep[start] = True
+    anchor, chain_first, initial, run_start = start, start, True, -1
+    i = start + 1
+    while i < n:
+        if ok(anchor, i):
+            keep[i] = True
+            anchor, run_start = i, -1
+            i += 1
+            continue
+        if run_start < 0:
+            run_start = i
+        if idx[i] - idx[run_start] + 1 > max_run:
+            if initial and idx[anchor] - idx[chain_first] + 1 <= max_run:
+                keep[chain_first : anchor + 1] = False
+            keep[run_start] = True
+            anchor, initial, i, run_start = run_start, False, run_start + 1, -1
+        else:
+            i += 1
+    drop = idx[~keep]
     image = track.image_xy.copy()
     pitch = track.pitch_xy.copy()
     image[drop] = np.nan
@@ -115,13 +130,32 @@ def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallCo
     return BallTrack(image_xy=image, pitch_xy=pitch, interpolated=track.interpolated)
 
 
+def _plausibility(
+    track: BallTrack, idx: NDArray[np.intp], fps: float, frame_diag: float, cfg: BallConfig
+) -> Callable[[int, int], bool]:
+    """Return ok(a, b): is the jump between observed samples a < b (positions in idx) plausible."""
+    max_speed_ms = cfg.max_speed_kmh / _KMH_PER_MS
+
+    def ok(a: int, b: int) -> bool:
+        frames = float(idx[b] - idx[a])
+        pitch_dist = float(np.linalg.norm(track.pitch_xy[idx[b]] - track.pitch_xy[idx[a]]))
+        if np.isfinite(pitch_dist):
+            return pitch_dist / (frames / fps) <= max_speed_ms
+        image_dist = float(np.linalg.norm(track.image_xy[idx[b]] - track.image_xy[idx[a]]))
+        return image_dist <= cfg.max_jump_frame_diag_fraction * frame_diag * frames
+
+    return ok
+
+
 def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack:
     """Fill short gaps between two observed points by linear interpolation.
 
-    A gap is filled when its length, in frames, is at most `cfg.max_gap_s * fps`, so a gap of
-    exactly `max_gap_s` is filled and a longer one stays NaN. Filled frames are flagged in
-    `interpolated`. Pitch positions are filled only when both endpoints have one.
+    The gap is counted in missing frames. It is filled when that count is at most
+    `cfg.max_gap_s * fps`, so a gap of exactly `max_gap_s` is filled and a longer one stays NaN.
+    Filled frames are flagged in `interpolated`.
+    Pitch positions are filled only when both endpoints have one.
     """
+    _check_fps(fps)
     n = len(track)
     observed = np.isfinite(track.image_xy).all(axis=1)
     idx = np.flatnonzero(observed)
