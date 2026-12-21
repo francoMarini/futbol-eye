@@ -429,3 +429,20 @@ def test_publish_task_metrics_mismatch_exits_2(
     )  # fmt: skip
     assert result.exit_code == 2
     assert "error:" in result.output
+
+
+def test_train_relative_runs_root_reaches_adapter_absolute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_train(monkeypatch, tmp_path)
+    monkeypatch.setenv("ROBOFLOW_API_KEY", "rf")
+    monkeypatch.setenv("WANDB_API_KEY", "wb")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["train", "detect", "--config", str(_write_cfg(tmp_path)), "--runs-root", "runs"],
+    )
+    assert result.exit_code == 0, result.output
+    runs_root = calls.train[0][2]
+    assert runs_root.is_absolute()
+    assert runs_root == (tmp_path / "runs").resolve()

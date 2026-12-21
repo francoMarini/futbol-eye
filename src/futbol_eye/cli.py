@@ -108,6 +108,8 @@ def train(
     cfg = _load_cfg(config)
     if cfg.task != _CONFIG_TASK[task]:
         _fail(f"task {task.value!r} does not match config task {cfg.task!r}.")
+    # Absolute: Ultralytics puts a relative run folder under its own SETTINGS["runs_dir"].
+    runs_root = runs_root.resolve()
     api_key = _require_env(ROBOFLOW_KEY_ENV)
     if os.environ.get(WANDB_MODE_ENV) != WANDB_DISABLED:
         _require_env(WANDB_KEY_ENV, f" Set {WANDB_MODE_ENV}={WANDB_DISABLED} to turn W&B off.")

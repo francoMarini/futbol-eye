@@ -723,7 +723,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
     the YAML comment and in ADR 0002.
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement.** Pin the dataset versions after checking the current versions on
-      Universe (v20 / v17 were current on 2026-12-21). Write ADR 0002 ("publicly available"
+      Universe (v20 / v18 were current on 2026-12-21). Write ADR 0002 ("publicly available"
       wording, DFL "Competition-Use Only", no redistribution, disclosure in the model card).
 - [ ] **Step 4: Run them to make sure they pass.**
 - [ ] **Step 5: Commit.** Message `feat(training): pinned dataset specs and pose data yaml`.

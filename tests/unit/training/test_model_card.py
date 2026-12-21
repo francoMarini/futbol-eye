@@ -52,6 +52,22 @@ def pitch_metrics() -> PitchMetrics:
     )
 
 
+def test_card_has_intended_use_and_wandb_note(
+    detect_cfg: TrainConfig, detect_metrics: DetectionMetrics
+) -> None:
+    card = render_model_card(detect_cfg, detect_metrics, WANDB_URL)
+    assert "## Intended use" in card
+    assert "betting" in card
+    assert "no dataset images are uploaded" in card
+
+
+def test_empty_wandb_url_renders_not_recorded(
+    detect_cfg: TrainConfig, detect_metrics: DetectionMetrics
+) -> None:
+    card = render_model_card(detect_cfg, detect_metrics, "")
+    assert "- Training run: not recorded" in card
+
+
 def test_template_is_packaged() -> None:
     assert resources.files("futbol_eye.training.templates").joinpath(TEMPLATE_NAME).is_file()
     assert "${" in load_template()

@@ -10,6 +10,7 @@ TEMPLATE_PACKAGE = "futbol_eye.training.templates"
 TEMPLATE_NAME = "model_card.md"
 NOT_MEASURABLE = "n/a (not measurable)"
 NOT_AVAILABLE = "n/a"
+WANDB_NOT_RECORDED = "not recorded"
 PERCENT_SCALE = 100
 BASE_TAGS = ("football", "soccer", "yolo26")
 TASK_TAGS = {"detect": "object-detection", "pose": "keypoint-detection"}
@@ -101,7 +102,7 @@ def render_model_card(
         batch=cfg.batch,
         seed=cfg.seed,
         fliplr=cfg.fliplr,
-        wandb_url=wandb_url,
+        wandb_url=wandb_url or WANDB_NOT_RECORDED,
         metrics_section=section,
         dataset_id=f"{ds.workspace}/{ds.project}",
         dataset_version=ds.version,

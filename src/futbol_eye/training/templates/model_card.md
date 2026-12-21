@@ -25,6 +25,12 @@ football clips into an annotated video, a radar and a summary.
 - Horizontal flip probability (`fliplr`): ${fliplr}
 - Training run: ${wandb_url}
 
+W&B logs scalar metrics only; no dataset images are uploaded.
+
+## Intended use
+
+The model detects players, goalkeepers, referees and the ball, or pitch keypoints, in broadcast football footage, for the FutbolEye pipeline. It is meant for portfolio and research use. Do not use it for betting, for surveillance of players, or for decisions about real people.
+
 ## Evaluation
 
 Scores come from the held-out test split of the dataset below.

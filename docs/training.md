@@ -15,7 +15,7 @@ Everything here is free and needs no credit card.
 You need three accounts. Keep each token somewhere safe until step 3. Never paste a token into the repository, the notebook or a chat.
 
 1. Roboflow: sign up at https://roboflow.com. Open your workspace, go to Settings, then API Keys (the "Roboflow API" page), and copy the private API key. It downloads the datasets.
-2. Weights & Biases (W&B): sign up at https://wandb.ai. Your key is on https://wandb.ai/authorize. It records the training curves. This account is optional: without the `WANDB_API_KEY` secret, the notebook turns W&B logging off, and the model cards then have no curves to link.
+2. Weights & Biases (W&B): sign up at https://wandb.ai. Your key is on https://wandb.ai/authorize. It records the training curves. W&B logs scalar metrics only; no dataset images are uploaded. This account is optional: without the `WANDB_API_KEY` secret, the notebook turns W&B logging off, and the model cards then have no curves to link.
 3. Hugging Face: sign up at https://huggingface.co. Go to Settings, then Access Tokens (https://huggingface.co/settings/tokens) and create a token with the Write role. It uploads the models.
 
 ### 2. Create the W&B project
@@ -24,7 +24,7 @@ In W&B, click "Create new project", name it `futbol-eye` and set its visibility 
 
 ### 3. Add the Colab Secrets
 
-Open the notebook in Colab. In the left sidebar, click the key icon (Secrets). Add three secrets with exactly these names and your tokens as values:
+Open the notebook in Colab. In the left sidebar, click the key icon (Secrets). Add two required secrets plus the optional `WANDB_API_KEY`, with exactly these names and your tokens as values:
 
 - `ROBOFLOW_API_KEY`
 - `WANDB_API_KEY`

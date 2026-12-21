@@ -101,7 +101,7 @@ first, so engineering quality matters more than a spectacular demo:
 | Model | Dataset | Version pin | Shown licence | Provenance |
 |---|---|---|---|---|
 | Detection (4 classes: `ball`, `goalkeeper`, `player`, `referee`) | Roboflow Universe `roboflow-jvuqo/football-players-detection-3zvbc` | Pin the exact version at implementation time (v20 was current on 2026-12-21: 298/49/25 images) | CC BY 4.0 (Roboflow's claim) | Frames from the Kaggle **DFL – Bundesliga Data Shootout** |
-| Pitch keypoints (32 points) | Roboflow Universe `roboflow-jvuqo/football-field-detection-f07vi` | Pin at implementation time (v17 current: 255/34/28 images) | CC BY 4.0 (Roboflow's claim) | Frames from the DFL Kaggle competition |
+| Pitch keypoints (32 points) | Roboflow Universe `roboflow-jvuqo/football-field-detection-f07vi` | Pin at implementation time (v18 current: 255/34/28 images) | CC BY 4.0 (Roboflow's claim) | Frames from the DFL Kaggle competition |
 
 **The provenance issue.** The DFL competition rules are "Competition-Use Only": data may be
 used only for the competition and may not be redistributed. Roboflow's CC BY 4.0 label cannot
