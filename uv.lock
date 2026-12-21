@@ -495,7 +495,7 @@ requires-dist = [
     { name = "structlog", specifier = ">=24" },
     { name = "supervision", specifier = ">=0.31" },
     { name = "torch", marker = "extra == 'ml'", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "trackers", marker = "extra == 'ml'" },
+    { name = "trackers", marker = "extra == 'ml'", specifier = "==2.7.1" },
     { name = "transformers", marker = "extra == 'ml'" },
     { name = "typer", specifier = ">=0.12" },
     { name = "ultralytics", marker = "extra == 'ml'" },
