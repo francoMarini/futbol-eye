@@ -105,3 +105,41 @@ def test_bottom_center() -> None:
 
 def test_video_info_duration() -> None:
     assert VideoInfo(fps=25.0, width=1280, height=720, n_frames=500).duration_s == 20.0
+
+
+def test_xyxy_wrong_empty_shape_rejected() -> None:
+    with pytest.raises(ValueError, match="xyxy must have shape"):
+        Detections(np.zeros((3, 0)), np.zeros(3), (Role.PLAYER,) * 3)
+
+
+def test_invalid_role_raises() -> None:
+    with pytest.raises(ValueError, match="not a valid Role"):
+        Detections(np.zeros((1, 4)), np.zeros(1), ("coach",))  # type: ignore[arg-type]
+
+
+def test_role_strings_are_coerced() -> None:
+    d = Detections(np.zeros((1, 4)), np.zeros(1), ("ball",))  # type: ignore[arg-type]
+    assert d.roles == (Role.BALL,)
+
+
+def test_input_arrays_are_copied() -> None:
+    xyxy = np.zeros((1, 4))
+    conf = np.zeros(1)
+    ids = np.zeros(1, dtype=np.int64)
+    t = Tracks(xyxy, conf, (Role.PLAYER,), ids)
+    xyxy[0, 0] = conf[0] = ids[0] = 9
+    assert t.xyxy[0, 0] == 0
+    assert t.confidence[0] == 0
+    assert t.track_ids[0] == 0
+
+
+def test_identity_equality_and_hash() -> None:
+    a, b = _dets(), _dets()
+    assert a != b
+    assert a == a  # noqa: PLR0124
+    assert isinstance(hash(a), int)
+
+
+def test_flat_empty_xyxy_is_reshaped() -> None:
+    d = Detections(np.array([]), np.array([]), ())
+    assert d.xyxy.shape == (0, 4)
