@@ -9,17 +9,17 @@ import numpy as np
 from numpy.typing import NDArray
 
 from futbol_eye.config import PitchConfig
-from futbol_eye.domain.types import FloatArray
+from futbol_eye.domain.types import XY_DIMS, FloatArray
 from futbol_eye.pitch.model import PitchModel
 
 _MIN_POINTS = 4
 _MATRIX_SHAPE = (3, 3)
-_POINT_DIMS = 2
+_POINTS_NDIM = 2
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class HomographyFit:
-    """A fitted homography with quality metrics."""
+    """A fitted homography with quality metrics; compares and hashes by identity (ndarray)."""
 
     matrix: FloatArray  # 3x3, image pixels -> pitch metres
     rms_error_m: float
@@ -33,13 +33,13 @@ def project(matrix: FloatArray, points: FloatArray) -> FloatArray:
     """Apply a 3x3 homography to (N, 2) points; an empty (0, 2) input returns (0, 2)."""
     if matrix.shape != _MATRIX_SHAPE:
         raise ValueError(f"matrix must have shape (3, 3), got {matrix.shape}")
-    if points.ndim != _POINT_DIMS or points.shape[1] != _POINT_DIMS:
+    if points.ndim != _POINTS_NDIM or points.shape[1] != XY_DIMS:
         raise ValueError(f"points must have shape (N, 2), got {points.shape}")
     if points.shape[0] == 0:
-        return np.zeros((0, _POINT_DIMS), dtype=np.float64)
+        return np.zeros((0, XY_DIMS), dtype=np.float64)
     homogeneous = np.hstack([points, np.ones((points.shape[0], 1))])
     mapped = homogeneous @ matrix.T
-    return np.asarray(mapped[:, :_POINT_DIMS] / mapped[:, _POINT_DIMS:], dtype=np.float64)
+    return np.asarray(mapped[:, :XY_DIMS] / mapped[:, XY_DIMS:], dtype=np.float64)
 
 
 def fit_homography(

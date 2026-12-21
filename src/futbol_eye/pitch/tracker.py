@@ -2,26 +2,27 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
 from futbol_eye.config import PitchConfig
-from futbol_eye.domain.timing import check_fps
-from futbol_eye.domain.types import FloatArray, HomographyStatus
+from futbol_eye.domain.timing import check_fps, frames_for
+from futbol_eye.domain.types import XY_DIMS, FloatArray, HomographyStatus
 from futbol_eye.pitch.homography import HomographyFit, project
 from futbol_eye.pitch.one_euro import OneEuroFilter
 
 _N_CORNERS = 4
-_FLOAT_SLACK = 1e-9  # guards hold_s * fps against float error at the boundary
 _W_ROW = 2  # row of the homography that gives the projective depth w
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class FrameHomography:
-    """Homography state of one frame; matrix and polygon are None only when LOST."""
+    """Homography state of one frame; matrix and polygon are None only when LOST.
+
+    Instances hold ndarrays, so they compare and hash by identity.
+    """
 
     status: HomographyStatus
     matrix: FloatArray | None  # image pixels -> pitch metres
@@ -60,7 +61,7 @@ class HomographyTracker:
         self._corners = np.array(
             [[0, 0], [width, 0], [width, height], [0, height]], dtype=np.float64
         )
-        self._max_hold_frames = math.floor(cfg.hold_s * fps + _FLOAT_SLACK)
+        self._max_hold_frames = frames_for(cfg.hold_s, fps, mode="floor")
         self._filter = OneEuroFilter(
             cfg.one_euro_min_cutoff, cfg.one_euro_beta, cfg.one_euro_d_cutoff
         )
@@ -125,7 +126,7 @@ class HomographyTracker:
 
     def _smooth_corners(self, t: float, h: FloatArray, rms: float) -> FrameHomography | None:
         corners_m = project(h, self._corners)
-        probe = self._filter(t, corners_m.reshape(-1)).reshape(_N_CORNERS, 2)
+        probe = self._filter(t, corners_m.reshape(-1)).reshape(_N_CORNERS, XY_DIMS)
         with np.errstate(all="ignore"):
             matrix = np.asarray(
                 cv2.getPerspectiveTransform(

@@ -6,20 +6,21 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 
 from futbol_eye.config import MetricsConfig
-from futbol_eye.domain.types import XY_DIMS, FloatArray
+from futbol_eye.domain.types import FloatArray, as_points
 from futbol_eye.pitch.model import PitchModel
 
 
 def team_heatmap(points_m: FloatArray, pitch: PitchModel, cfg: MetricsConfig) -> FloatArray:
     """Occupancy heatmap of pitch positions, shape (bins_y, bins_x), maximum 1.
 
+    `points_m` must be (N, 2) (a flat empty array is accepted); any other shape raises.
     `cfg.heatmap_bins` is (x_bins, y_bins). Points that are non-finite or outside the pitch
     are dropped. The Gaussian blur uses `mode="constant"`, so mass near an edge is lost rather
     than wrapped to the opposite side. An empty input, or one where everything was dropped,
     gives all zeros (never NaN).
     """
     bins_x, bins_y = cfg.heatmap_bins
-    pts = np.asarray(points_m, dtype=np.float64).reshape(-1, XY_DIMS)
+    pts = as_points(points_m, "points_m")
     inside = (
         np.isfinite(pts).all(axis=1)
         & (pts[:, 0] >= 0.0)

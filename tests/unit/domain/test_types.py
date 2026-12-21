@@ -7,6 +7,7 @@ from futbol_eye.domain import (
     Role,
     Tracks,
     VideoInfo,
+    as_points,
     bottom_center,
 )
 
@@ -153,3 +154,13 @@ def test_bottom_center_rejects_bad_shape(shape: tuple[int, ...]) -> None:
 
 def test_bottom_center_accepts_flat_empty() -> None:
     assert bottom_center(np.array([])).shape == (0, 2)
+
+
+def test_as_points_validates_n_by_2() -> None:
+    pts = as_points([[1, 2], [3, 4]], "pts")
+    assert pts.dtype == np.float64
+    assert pts.shape == (2, 2)
+    assert as_points(np.zeros(0), "pts").shape == (0, 2)
+    for bad in (np.zeros(4), np.zeros((2, 3)), np.zeros((1, 2, 2))):
+        with pytest.raises(ValueError, match=r"pts must have shape \(N, 2\)"):
+            as_points(bad, "pts")

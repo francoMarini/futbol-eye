@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from futbol_eye.config import MetricsConfig
 from futbol_eye.metrics.heatmap import team_heatmap
@@ -32,3 +33,13 @@ def test_heatmap_does_not_wrap_at_edges() -> None:
     h = team_heatmap(np.array([[0.1, 0.1]] * 5), PITCH, CFG)
     assert h[-1, -1] == 0.0
     assert h[0, -1] == 0.0
+
+
+@pytest.mark.parametrize("shape", [(4,), (3, 3), (2, 2, 2), (5, 1)])
+def test_heatmap_rejects_points_that_are_not_n_by_2(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match=r"points_m must have shape \(N, 2\)"):
+        team_heatmap(np.zeros(shape), PITCH, CFG)
+
+
+def test_heatmap_accepts_flat_empty_input() -> None:
+    assert not team_heatmap(np.zeros(0), PITCH, CFG).any()

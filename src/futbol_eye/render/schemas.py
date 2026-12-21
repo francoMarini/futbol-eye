@@ -60,6 +60,10 @@ class RadarDoc(_Doc):
 
 
 class ClipInfo(_Doc):
+    """Source clip properties. `width` and `height` are the source frame size; the annotated
+    MP4 pads an odd dimension to even, so it can be 1 px larger (see `render.encode`).
+    """
+
     duration_s: NonNegativeFloat
     fps: PositiveFloat
     width: PositiveInt

@@ -19,7 +19,7 @@ import supervision as sv
 from numpy.typing import NDArray
 
 from futbol_eye.config import BgrColor, RenderConfig
-from futbol_eye.domain.types import XY_DIMS, FloatArray, Role, Tracks
+from futbol_eye.domain.types import FloatArray, Role, Tracks, as_points
 
 # Frame height the base sizes below are tuned for, px.
 _REFERENCE_HEIGHT = 720
@@ -124,7 +124,7 @@ def _draw_trail(
     cfg: RenderConfig,
 ) -> None:
     height = scene.shape[0]
-    pts = np.asarray(trail, dtype=np.float64).reshape(-1, XY_DIMS)
+    pts = as_points(trail, "ball_trail")
     flags = np.asarray(interpolated, dtype=np.bool_)
     if flags.shape != (len(pts),):
         raise ValueError(f"trail_interpolated must have shape ({len(pts)},), got {flags.shape}")

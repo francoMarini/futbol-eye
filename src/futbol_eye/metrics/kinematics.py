@@ -16,6 +16,13 @@ Distance is summed over the same smoothed positions, so homography jitter does n
 Near segment ends the smoothing window shrinks symmetrically, so no distance is lost there.
 A step whose smoothed speed exceeds `max_speed_kmh` is a glitch and is excluded from the sum
 (hide, never replace by zero speed: the spec's rule for implausible values).
+
+Edge-touching samples (`touches_edge`) are treated differently on purpose. Speed excludes them:
+a box clipped by the frame border has a foot point that slides with the crop, and a central
+difference over one second turns that slide into a false speed. Distance includes them: a
+player near the border is still on the pitch and moving, the per-step error from clipping is
+small and partly cancels over a run, and dropping those samples would cut the run and
+undercount the distance far more than the clipping inflates it.
 """
 
 from __future__ import annotations
@@ -26,19 +33,18 @@ import numpy as np
 from numpy.typing import NDArray
 
 from futbol_eye.config import MetricsConfig
-from futbol_eye.domain.timing import check_fps
+from futbol_eye.domain.timing import KMH_PER_MS, check_fps, frames_for
 from futbol_eye.domain.types import XY_DIMS, FloatArray, IntArray
 
-_KMH_PER_MS = 3.6
-# Absorbs float error in seconds * fps (for example 1.0 * 29.97).
-_FRAME_EPS = 1e-9
-# Rounds window_s * fps to the nearest whole frame.
-_ROUND_HALF = 0.5
+# A distance step needs two samples.
+_MIN_SAMPLES_FOR_STEP = 2
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class TrackSeries:
     """One track over time. `frames` are strictly increasing and may skip frames.
+
+    Instances hold ndarrays, so they compare and hash by identity.
 
     `pitch_xy` is (T, 2) in metres, NaN where there is no homography. `reliable` is True where
     the frame's homography is reliable. `touches_edge` is True where the box touches the frame
@@ -83,7 +89,7 @@ class TrackSeries:
 
 def _window_frames(window_s: float, fps: float) -> int:
     """Odd number of frames covering `window_s`, at least 1."""
-    n = max(1, int(np.floor(window_s * fps + _ROUND_HALF + _FRAME_EPS)))
+    n = max(1, frames_for(window_s, fps, mode="round"))
     return n if n % 2 == 1 else n + 1
 
 
@@ -184,11 +190,11 @@ def speeds_kmh(series: TrackSeries, fps: float, cfg: MetricsConfig) -> FloatArra
     dense_speed = np.full(size, np.nan)
     step = np.zeros(size)
     step[1:-1] = np.linalg.norm(smoothed[2:] - smoothed[:-2], axis=1) / (2.0 / fps)
-    dense_speed[clean] = step[clean] * _KMH_PER_MS
+    dense_speed[clean] = step[clean] * KMH_PER_MS
 
     idx = series.frames - series.frames[0]
     speed: FloatArray = dense_speed[idx]
-    min_age_frames = int(np.ceil(cfg.min_track_age_s * fps - _FRAME_EPS))
+    min_age_frames = frames_for(cfg.min_track_age_s, fps, mode="ceil")
     speed[idx < min_age_frames] = np.nan
     speed[speed > cfg.max_speed_kmh] = np.nan
     return speed
@@ -204,21 +210,23 @@ def measured_distance_m(series: TrackSeries, fps: float, cfg: MetricsConfig) -> 
     was measurable (hide, never zero); 0.0 means steps were counted and the track did not move.
     """
     check_fps(fps)
-    if len(series) < XY_DIMS:
+    if len(series) < _MIN_SAMPLES_FOR_STEP:
         return None
     xy, ok, cut = _dense(series, _usable(series))
     smoothed = smooth_positions(xy, fps, cfg.speed_window_s, breaks=cut)
     both = ok[:-1] & ok[1:] & ~cut[1:]
     length = np.linalg.norm(np.where(both[:, None], smoothed[1:] - smoothed[:-1], 0.0), axis=1)
-    counted = both & (length * fps * _KMH_PER_MS <= cfg.max_speed_kmh)
+    counted = both & (length * fps * KMH_PER_MS <= cfg.max_speed_kmh)
     if not counted.any():
         return None
     return float(length[counted].sum())
 
 
 def distance_m(series: TrackSeries, fps: float, cfg: MetricsConfig) -> float:
-    """Distance covered in metres; 0.0 when nothing was measurable.
+    """Distance covered in metres, for display only; 0.0 when nothing was measurable.
 
-    See `measured_distance_m`, which tells "not measurable" (None) from "did not move" (0.0).
+    0.0 here mixes "nothing measurable" with "did not move", so it must not feed any summary or
+    output document. Callers that store or aggregate a distance use `measured_distance_m`, which
+    returns None for "not measurable" (hide, never zero) and 0.0 only for "did not move".
     """
     return measured_distance_m(series, fps, cfg) or 0.0

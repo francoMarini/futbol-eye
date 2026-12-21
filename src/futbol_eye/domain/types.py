@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any, ClassVar, Self
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
@@ -18,6 +18,7 @@ _BOX_NDIM = 2
 
 # Number of coordinates in a 2-D position (x, y).
 XY_DIMS = 2
+_POINTS_NDIM = 2
 
 
 class Role(StrEnum):
@@ -120,6 +121,19 @@ class VideoInfo:
     @property
     def duration_s(self) -> float:
         return self.n_frames / self.fps
+
+
+def as_points(xy: ArrayLike, name: str) -> FloatArray:
+    """Return `xy` as a float64 (N, 2) array of 2-D points; accept the flat empty (0,) case.
+
+    Raises ValueError naming `name` for any other shape, instead of silently reshaping.
+    """
+    arr = np.asarray(xy, dtype=np.float64)
+    if arr.shape == (0,):
+        return arr.reshape(0, XY_DIMS)
+    if arr.ndim != _POINTS_NDIM or arr.shape[1] != XY_DIMS:
+        raise ValueError(f"{name} must have shape (N, {XY_DIMS}), got {arr.shape}")
+    return arr
 
 
 def bottom_center(xyxy: FloatArray) -> FloatArray:

@@ -32,14 +32,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from futbol_eye.config import MetricsConfig
-from futbol_eye.domain.types import FloatArray
-
-_XY_SHAPE = (2,)
+from futbol_eye.domain.types import XY_DIMS, FloatArray
 
 
 def _checked_xy(value: FloatArray, name: str) -> FloatArray:
     arr = np.asarray(value, dtype=np.float64)
-    if arr.shape != _XY_SHAPE:
+    if arr.shape != (XY_DIMS,):
         raise ValueError(f"{name} must have shape (2,), got {arr.shape}")
     return arr
 

@@ -14,19 +14,20 @@ import numpy as np
 from numpy.typing import NDArray
 
 from futbol_eye.config import BallConfig
-from futbol_eye.domain.timing import check_fps
-from futbol_eye.domain.types import Detections, FloatArray, Role
+from futbol_eye.domain.timing import KMH_PER_MS, check_fps, frames_for
+from futbol_eye.domain.types import XY_DIMS, Detections, FloatArray, Role
 
-_KMH_PER_MS = 3.6
-_XY = 2
 _MIN_POINTS_FOR_EDGE_RULE = 3
-# Absorbs float error in max_gap_s * fps (for example 1.0 * 29.97).
-_FRAME_EPS = 1e-9
+# Interpolation needs an observed point on each side of a gap.
+_MIN_POINTS_FOR_GAP = 2
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class BallTrack:
-    """Per-frame ball position. NaN rows are frames without a ball."""
+    """Per-frame ball position. NaN rows are frames without a ball.
+
+    Instances hold ndarrays, so they compare and hash by identity.
+    """
 
     image_xy: FloatArray
     pitch_xy: FloatArray
@@ -36,7 +37,7 @@ class BallTrack:
         image = np.array(self.image_xy, dtype=np.float64, copy=True)
         pitch = np.array(self.pitch_xy, dtype=np.float64, copy=True)
         flags = np.array(self.interpolated, dtype=np.bool_, copy=True)
-        if image.ndim != _XY or image.shape[1] != _XY:
+        if image.ndim != XY_DIMS or image.shape[1] != XY_DIMS:
             raise ValueError(f"image_xy must have shape (T, 2), got {image.shape}")
         if pitch.shape != image.shape:
             raise ValueError(f"pitch_xy must have shape {image.shape}, got {pitch.shape}")
@@ -50,8 +51,8 @@ class BallTrack:
     def missing(cls, n_frames: int) -> BallTrack:
         """A track of `n_frames` frames with no ball anywhere."""
         return cls(
-            image_xy=np.full((n_frames, _XY), np.nan),
-            pitch_xy=np.full((n_frames, _XY), np.nan),
+            image_xy=np.full((n_frames, XY_DIMS), np.nan),
+            pitch_xy=np.full((n_frames, XY_DIMS), np.nan),
             interpolated=np.zeros(n_frames, dtype=np.bool_),
         )
 
@@ -112,7 +113,7 @@ def reject_outliers(
     idx = np.flatnonzero(np.isfinite(track.image_xy).all(axis=1))
     if len(idx) < _MIN_POINTS_FOR_EDGE_RULE:
         return replace(track)
-    max_run = max(1, int(np.floor(cfg.max_outlier_run_s * fps + _FRAME_EPS)))
+    max_run = max(1, frames_for(cfg.max_outlier_run_s, fps, mode="floor"))
     shot = np.cumsum(brk)[idx]
     drop: list[NDArray[np.intp]] = []
     for s in np.unique(shot):
@@ -165,7 +166,7 @@ def _plausibility(
     track: BallTrack, idx: NDArray[np.intp], fps: float, frame_diag: float, cfg: BallConfig
 ) -> Callable[[int, int], bool]:
     """Return ok(a, b): is the jump between observed samples a < b (positions in idx) plausible."""
-    max_speed_ms = cfg.max_speed_kmh / _KMH_PER_MS
+    max_speed_ms = cfg.max_speed_kmh / KMH_PER_MS
 
     def ok(a: int, b: int) -> bool:
         frames = float(idx[b] - idx[a])
@@ -197,9 +198,9 @@ def interpolate_gaps(
     brk = _cut_mask(breaks, n)
     observed = np.isfinite(track.image_xy).all(axis=1)
     idx = np.flatnonzero(observed)
-    if len(idx) < _XY:
+    if len(idx) < _MIN_POINTS_FOR_GAP:
         return replace(track)
-    max_frames = int(np.floor(cfg.max_gap_s * fps + _FRAME_EPS))
+    max_frames = frames_for(cfg.max_gap_s, fps, mode="floor")
     left, right = idx[:-1], idx[1:]
     # cuts[i] counts the cuts at frames 0..i, so cuts[right] - cuts[left] counts the cuts
     # strictly after `left` up to and including `right`: exactly those inside the span.

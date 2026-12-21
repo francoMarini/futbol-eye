@@ -49,7 +49,7 @@ def test_invalid_size_and_fps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         H264Writer(tmp_path / "x.mp4", 25.0, (0, 48))
     with pytest.raises(ValueError, match="fps"):
         H264Writer(tmp_path / "x.mp4", 0.0, (64, 48))
-    with pytest.raises(ValueError, match="fps"):
+    with pytest.raises(ValueError, match="fps must be positive and finite"):
         H264Writer(tmp_path / "x.mp4", float("nan"), (64, 48))
 
 

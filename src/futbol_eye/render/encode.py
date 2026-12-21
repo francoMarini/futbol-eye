@@ -1,9 +1,14 @@
-"""H.264 encoding through an ffmpeg subprocess fed with raw BGR frames."""
+"""H.264 encoding through an ffmpeg subprocess fed with raw BGR frames.
+
+libx264 with yuv420p needs even dimensions, so an odd width or height is padded by one pixel
+(on the right or bottom edge, see `PAD_FILTER`). The MP4 can therefore be 1 px wider or taller
+than the frames written and than the `ClipInfo` size in the stats document, which records the
+source frame size.
+"""
 
 from __future__ import annotations
 
 import contextlib
-import math
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +18,8 @@ from typing import IO, Self
 
 import numpy as np
 from numpy.typing import NDArray
+
+from futbol_eye.domain.timing import check_fps
 
 _BGR_CHANNELS = 3
 _STDERR_TAIL_CHARS = 2000
@@ -43,14 +50,16 @@ def build_ffmpeg_args(ffmpeg: str, path: Path, fps: float, size: tuple[int, int]
 
 
 class H264Writer:
-    """Context manager writing BGR uint8 frames of a fixed size to an H.264 MP4."""
+    """Context manager writing BGR uint8 frames of a fixed size to an H.264 MP4.
+
+    Odd sizes are padded to even, so the file can be 1 px larger than `size` (module docstring).
+    """
 
     def __init__(self, path: Path, fps: float, size: tuple[int, int]) -> None:
         width, height = size
         if width <= 0 or height <= 0:
             raise ValueError(f"size must be positive, got {size}")
-        if not (math.isfinite(fps) and fps > 0):
-            raise ValueError(f"fps must be positive, got {fps}")
+        check_fps(fps)
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             raise RuntimeError("ffmpeg was not found on PATH; install ffmpeg to encode video")

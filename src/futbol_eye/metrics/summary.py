@@ -19,15 +19,13 @@ import numpy as np
 import structlog
 
 from futbol_eye.config import MetricsConfig
-from futbol_eye.domain.timing import check_fps
+from futbol_eye.domain.timing import check_fps, frames_for
 from futbol_eye.domain.types import Role
 from futbol_eye.metrics.kinematics import TrackSeries, measured_distance_m, speeds_kmh
 from futbol_eye.metrics.possession import possession_shares
 
 _log = structlog.get_logger(__name__)
 _TEAM_ROLES = frozenset({Role.PLAYER, Role.GOALKEEPER})
-# Absorbs float error when comparing seconds to the minimum visible time.
-_EPS = 1e-9
 
 
 @dataclass(frozen=True)
@@ -64,6 +62,7 @@ def build_clip_stats(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
     cfg: MetricsConfig,
 ) -> ClipStats:
     check_fps(fps)
+    min_frames = frames_for(cfg.summary_min_visible_s, fps, mode="ceil")
     rows: list[TrackStats] = []
     no_team: list[int] = []
     for track_id, s in series.items():
@@ -73,7 +72,7 @@ def build_clip_stats(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
         if track_id not in teams:
             no_team.append(track_id)
             continue
-        if len(s) / fps + _EPS < cfg.summary_min_visible_s:
+        if len(s) < min_frames:
             continue
         dist, top = _measure(s, fps, cfg)
         rows.append(TrackStats(track_id, teams[track_id], role, len(s) / fps, dist, top))

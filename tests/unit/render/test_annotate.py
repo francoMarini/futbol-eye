@@ -200,3 +200,11 @@ def test_rejects_non_bgr_uint8_frame() -> None:
         _draw(np.zeros((10, 10), dtype=np.uint8), Tracks.empty())
     with pytest.raises(ValueError, match="uint8"):
         _draw(np.zeros((10, 10, 3), dtype=np.float32), Tracks.empty())
+
+
+@pytest.mark.parametrize("shape", [(4,), (2, 3), (2, 2, 2)])
+def test_trail_must_be_n_by_2(shape: tuple[int, ...]) -> None:
+    trail = np.zeros(shape)
+    flags = np.zeros(shape[0], dtype=np.bool_)
+    with pytest.raises(ValueError, match=r"ball_trail must have shape \(N, 2\)"):
+        _draw(_frame(), Tracks.empty(), trail=trail, flags=flags)
