@@ -1,10 +1,84 @@
-"""Command line interface; later tasks add commands."""
+"""Command line interface: version plus the training commands (train, evaluate, publish)."""
+
+import os
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, NoReturn
 
 import typer
 
 from futbol_eye import __version__
+from futbol_eye.config import PitchConfig
+from futbol_eye.pitch.model import PitchModel
+from futbol_eye.training.config import TrainConfig, load_train_config
+from futbol_eye.training.metrics import (
+    DetectionMetrics,
+    EvalTask,
+    PitchMetrics,
+    read_metrics_json,
+    write_metrics_json,
+)
+from futbol_eye.training.model_card import render_model_card
 
 app = typer.Typer(help="FutbolEye: football broadcast clip analysis.", no_args_is_help=True)
+
+EXIT_MISSING_INPUT = 2
+ROBOFLOW_KEY_ENV = "ROBOFLOW_API_KEY"
+WANDB_KEY_ENV = "WANDB_API_KEY"
+WANDB_MODE_ENV = "WANDB_MODE"
+WANDB_DISABLED = "disabled"
+HF_TOKEN_ENV = "HF_TOKEN"
+METRICS_FILENAME = "metrics.json"
+README_FILENAME = "README.md"
+NOT_AVAILABLE = "n/a"
+NOT_PUBLISHED = "Not published."
+
+
+class TrainTask(StrEnum):
+    detect = "detect"
+    pitch = "pitch"
+
+
+# CLI task name -> TrainConfig.task / EvalTask.
+_CONFIG_TASK: dict[TrainTask, EvalTask] = {TrainTask.detect: "detect", TrainTask.pitch: "pose"}
+
+ConfigOpt = Annotated[Path, typer.Option("--config", help="Training YAML file.")]
+
+
+def _fail(message: str) -> NoReturn:
+    typer.echo(f"error: {message}", err=True)
+    raise typer.Exit(EXIT_MISSING_INPUT)
+
+
+def _require_env(name: str, hint: str = "") -> str:
+    value = os.environ.get(name)
+    if not value:
+        _fail(f"{name} is not set.{hint}")
+    return value
+
+
+def _fmt(value: float | None) -> str:
+    return NOT_AVAILABLE if value is None else f"{value:.3f}"
+
+
+def _summary(metrics: DetectionMetrics | PitchMetrics) -> str:
+    if isinstance(metrics, DetectionMetrics):
+        return (
+            f"mAP50={_fmt(metrics.map50)} mAP50-95={_fmt(metrics.map50_95)} "
+            f"ball_recall={_fmt(metrics.ball_recall)}"
+        )
+    return (
+        f"pose mAP50={_fmt(metrics.pose_map50)} "
+        f"reprojection_error_m={_fmt(metrics.mean_reprojection_error_m)} "
+        f"frames_with_homography={_fmt(metrics.frames_with_homography)}"
+    )
+
+
+def _load_cfg(path: Path) -> TrainConfig:
+    try:
+        return load_train_config(path)
+    except (OSError, ValueError) as exc:
+        _fail(f"cannot load config {path}: {exc}")
 
 
 @app.callback()
@@ -16,3 +90,87 @@ def main() -> None:
 def version() -> None:
     """Print the installed version."""
     typer.echo(__version__)
+
+
+@app.command()
+def train(
+    task: Annotated[TrainTask, typer.Argument(help="Which model to train: detect or pitch.")],
+    config: ConfigOpt,
+    runs_root: Annotated[
+        Path, typer.Option("--runs-root", help="Where runs are stored (e.g. Drive).")
+    ],
+    data_root: Annotated[Path, typer.Option("--data-root", help="Dataset download root.")] = Path(
+        "datasets"
+    ),
+) -> None:
+    """Download the dataset, train (or resume) a model and print the path of best.pt."""
+    cfg = _load_cfg(config)
+    if cfg.task != _CONFIG_TASK[task]:
+        _fail(f"task {task.value!r} does not match config task {cfg.task!r}.")
+    api_key = _require_env(ROBOFLOW_KEY_ENV)
+    if os.environ.get(WANDB_MODE_ENV) != WANDB_DISABLED:
+        _require_env(WANDB_KEY_ENV, f" Set {WANDB_MODE_ENV}={WANDB_DISABLED} to turn W&B off.")
+
+    from futbol_eye.training.roboflow_adapter import download_dataset  # noqa: PLC0415 - lazy: train extra
+    from futbol_eye.training.train import train as run_training  # noqa: PLC0415 - lazy: train extra
+
+    spec = cfg.dataset
+    # Deterministic path: a resumed run needs the dataset where the first run saw it.
+    dataset_dir = download_dataset(spec, data_root / f"{spec.project}-v{spec.version}", api_key)
+    if task is TrainTask.pitch:
+        from futbol_eye.training.datasets import write_pose_data_yaml  # noqa: PLC0415 - lazy: train extra
+
+        pitch_cfg = PitchConfig()
+        data_yaml = write_pose_data_yaml(
+            dataset_dir, PitchModel(pitch_cfg.length_m, pitch_cfg.width_m)
+        )
+    else:
+        data_yaml = dataset_dir / "data.yaml"
+    typer.echo(str(run_training(cfg, data_yaml, runs_root)))
+
+
+@app.command()
+def evaluate(
+    config: ConfigOpt,
+    weights: Annotated[Path, typer.Option("--weights", help="Trained weights (best.pt).")],
+    out: Annotated[Path, typer.Option("--out", help="Where to write the metrics JSON.")],
+    data_yaml: Annotated[Path, typer.Option("--data-yaml", help="Dataset data file.")],
+) -> None:
+    """Evaluate weights on the test split and write the metrics JSON."""
+    cfg = _load_cfg(config)
+
+    from futbol_eye.training.evaluate import evaluate as run_evaluation  # noqa: PLC0415 - lazy: train extra
+
+    metrics = run_evaluation(weights, data_yaml, cfg.task)
+    write_metrics_json(metrics, out)
+    typer.echo(f"{_summary(metrics)} -> {out}")
+
+
+@app.command()
+def publish(
+    config: ConfigOpt,
+    folder: Annotated[Path, typer.Option("--folder", help="Folder with weights and metrics.")],
+    yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation prompt.")] = False,
+    metrics: Annotated[
+        Path | None, typer.Option("--metrics", help="Default: FOLDER/metrics.json.")
+    ] = None,
+    wandb_url: Annotated[
+        str, typer.Option("--wandb-url", help="W&B run URL for the model card.")
+    ] = "",
+) -> None:
+    """Write the model card and upload the folder to the Hugging Face Hub after confirmation."""
+    cfg = _load_cfg(config)
+    _require_env(HF_TOKEN_ENV)
+
+    from futbol_eye.training.hub_adapter import HfHubClient  # noqa: PLC0415 - lazy: train extra
+    from futbol_eye.training.publish import publish as run_publish  # noqa: PLC0415 - lazy: train extra
+
+    values = read_metrics_json(metrics or folder / METRICS_FILENAME, cfg.task)
+    card = render_model_card(cfg, values, wandb_url)
+    (folder / README_FILENAME).write_text(card, encoding="utf-8")
+
+    def confirm(prompt: str) -> bool:
+        return True if yes else typer.confirm(prompt)
+
+    sha = run_publish(folder, cfg.hf_repo, HfHubClient(), confirm)
+    typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")

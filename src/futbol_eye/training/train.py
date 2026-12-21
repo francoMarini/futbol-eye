@@ -10,6 +10,8 @@ from ultralytics import YOLO, settings
 from futbol_eye.training.config import TrainConfig
 from futbol_eye.training.resume import is_complete, mark_complete, resolve_resume
 
+WANDB_ID_MAX_LEN = 64  # W&B rejects run ids longer than this
+
 
 def _has_resume_state(ckpt_path: Path) -> bool:
     """True if the checkpoint still carries optimizer/epoch state (an unfinished run).
@@ -51,27 +53,32 @@ def train(cfg: TrainConfig, data_yaml: Path, runs_root: Path) -> Path:
         return best
 
     settings.update({"wandb": True})
+    started_run = wandb.run is None  # only finish a run this function started
     wandb.init(
         project=cfg.wandb_project,
         name=cfg.run_name,
-        id=re.sub(r"[^A-Za-z0-9_-]", "-", cfg.run_name),
+        id=re.sub(r"[^A-Za-z0-9_-]", "-", cfg.run_name)[:WANDB_ID_MAX_LEN],
         resume="allow",
     )
-    if resume_ckpt is not None:
-        YOLO(str(resume_ckpt)).train(resume=True)
-    else:
-        YOLO(cfg.base_model).train(
-            data=str(data_yaml),
-            project=str(runs_root),
-            name=cfg.run_name,
-            exist_ok=True,
-            imgsz=cfg.imgsz,
-            epochs=cfg.epochs,
-            batch=cfg.batch,
-            patience=cfg.patience,
-            seed=cfg.seed,
-            fliplr=cfg.fliplr,
-        )
+    try:
+        if resume_ckpt is not None:
+            YOLO(str(resume_ckpt)).train(resume=True)
+        else:
+            YOLO(cfg.base_model).train(
+                data=str(data_yaml),
+                project=str(runs_root),
+                name=cfg.run_name,
+                exist_ok=True,
+                imgsz=cfg.imgsz,
+                epochs=cfg.epochs,
+                batch=cfg.batch,
+                patience=cfg.patience,
+                seed=cfg.seed,
+                fliplr=cfg.fliplr,
+            )
+    finally:
+        if started_run:
+            wandb.finish()
 
     if not best.is_file():
         raise FileNotFoundError(f"Training finished but {best} is missing")
