@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from futbol_eye.training.publish import COMMIT_MESSAGE, publish
+from futbol_eye.training.publish import COMMIT_MESSAGE, VISIBILITY, publish
 
 REPO = "futbol-eye/detector"
 
@@ -38,6 +38,7 @@ def test_confirmation_prompt_names_repo_and_folder(tmp_path: Path) -> None:
     publish(tmp_path, REPO, FakeClient(), confirm)
     assert REPO in prompts[0]
     assert str(tmp_path) in prompts[0]
+    assert VISIBILITY in prompts[0]
 
 
 def test_missing_folder_is_rejected_before_confirming(tmp_path: Path) -> None:

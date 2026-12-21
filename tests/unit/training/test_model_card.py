@@ -6,6 +6,7 @@ import pytest
 from futbol_eye.training.config import TrainConfig, load_train_config
 from futbol_eye.training.metrics import ClassMetrics, DetectionMetrics, PitchMetrics
 from futbol_eye.training.model_card import (
+    PROJECT_URL,
     TEMPLATE_NAME,
     format_metres,
     format_percent,
@@ -79,9 +80,23 @@ def test_card_states_hyperparameters_and_base_model(
 ) -> None:
     card = render_model_card(detect_cfg, detect_metrics, WANDB_URL)
     assert "yolo26s.pt" in card
-    for needle in ("1280", "100", "16", "0.5", "Seed: 0"):
-        assert needle in card
-    assert "v20" in card or "version 20" in card
+    for line in (
+        "- Image size: 1280",
+        "- Epochs: 100 (early stopping patience 20)",
+        "- Batch size: 16",
+        "- Seed: 0",
+        "- Horizontal flip probability (`fliplr`): 0.5",
+    ):
+        assert line in card
+    assert "version 20," in card
+
+
+def test_card_links_to_the_project_repo(
+    detect_cfg: TrainConfig, detect_metrics: DetectionMetrics
+) -> None:
+    card = render_model_card(detect_cfg, detect_metrics, WANDB_URL)
+    assert PROJECT_URL == "https://github.com/francoMarini/futbol-eye"
+    assert f"({PROJECT_URL})" in card
 
 
 def test_card_states_publicly_available_not_open(

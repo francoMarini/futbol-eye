@@ -13,7 +13,7 @@ NOT_AVAILABLE = "n/a"
 PERCENT_SCALE = 100
 BASE_TAGS = ("football", "soccer", "yolo26")
 TASK_TAGS = {"detect": "object-detection", "pose": "keypoint-detection"}
-PIPELINE_TAGS = {"detect": "object-detection", "pose": "keypoint-detection"}
+PROJECT_URL = "https://github.com/francoMarini/futbol-eye"
 TITLES = {"detect": "FutbolEye detector", "pose": "FutbolEye pitch keypoints"}
 SUMMARIES = {
     "detect": "YOLO26 detector for players, goalkeepers, referees and the ball in broadcast "
@@ -88,9 +88,10 @@ def render_model_card(
         raise ValueError(f"metrics type {type(metrics).__name__} does not match task {cfg.task!r}")
     ds = cfg.dataset
     return Template(load_template()).substitute(
-        pipeline_tag=PIPELINE_TAGS[cfg.task],
+        pipeline_tag=TASK_TAGS[cfg.task],
         tags=_bullets([*BASE_TAGS, TASK_TAGS[cfg.task]]),
         datasets=_bullets([f"{ds.workspace}/{ds.project}"]),
+        project_url=PROJECT_URL,
         title=TITLES[cfg.task],
         summary=SUMMARIES[cfg.task],
         base_model=cfg.base_model,
@@ -103,6 +104,6 @@ def render_model_card(
         wandb_url=wandb_url,
         metrics_section=section,
         dataset_id=f"{ds.workspace}/{ds.project}",
-        dataset_version=f"v{ds.version}",
+        dataset_version=ds.version,
         dataset_format=ds.format,
     )

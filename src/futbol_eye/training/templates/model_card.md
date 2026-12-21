@@ -12,7 +12,7 @@ ${datasets}
 
 ${summary}
 
-Part of [FutbolEye](https://github.com/futbol-eye/futbol-eye), which turns short broadcast
+Part of [FutbolEye](${project_url}), which turns short broadcast
 football clips into an annotated video, a radar and a summary.
 
 ## Training
@@ -33,8 +33,7 @@ ${metrics_section}
 
 ## Data
 
-Trained on the Roboflow Universe dataset `${dataset_id}`, version ${dataset_version}, exported as
-`${dataset_format}`. The dataset is publicly available under CC BY 4.0.
+Trained on the Roboflow Universe dataset `${dataset_id}`, version ${dataset_version}, exported as `${dataset_format}`. The dataset is publicly available under CC BY 4.0.
 
 Its frames come from the DFL Bundesliga Data Shootout on Kaggle, whose data is marked
 "Competition-Use Only". The CC BY 4.0 licence covers the annotations and does not change the

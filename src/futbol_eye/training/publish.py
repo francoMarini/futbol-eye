@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+VISIBILITY = "public"
 COMMIT_MESSAGE = "Upload weights and model card"
 
 
@@ -21,7 +22,7 @@ def publish(
         raise FileNotFoundError(f"folder to publish does not exist: {folder}")
     if not folder.is_dir():
         raise NotADirectoryError(f"folder to publish is not a directory: {folder}")
-    prompt = f"Publish {folder} to Hugging Face repo {repo_id}? This is public."
+    prompt = f"Publish {folder} to Hugging Face repo {repo_id}? This repo is {VISIBILITY}."
     if not confirm(prompt):
         return None
     return client.upload_folder(repo_id=repo_id, folder=folder, commit_message=COMMIT_MESSAGE)
