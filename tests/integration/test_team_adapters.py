@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from futbol_eye.config import Settings
 from futbol_eye.domain.types import FloatArray
@@ -35,7 +36,7 @@ def _embedder(cache_dir: Path) -> SiglipEmbedder:
     )
 
 
-def _kit_crop(bgr: tuple[int, int, int], rng: np.random.Generator) -> np.ndarray:
+def _kit_crop(bgr: tuple[int, int, int], rng: np.random.Generator) -> NDArray[np.uint8]:
     base = np.full((CROP_SIZE, CROP_SIZE, 3), bgr, dtype=np.float64)
     noisy = base + rng.normal(0.0, NOISE_STD, base.shape)
     return np.clip(noisy, 0, 255).astype(np.uint8)
@@ -88,3 +89,27 @@ def test_clusterer_with_real_adapters_separates_two_synthetic_kits(tmp_path: Pat
     assert len(red) == 1
     assert len(blue) == 1
     assert red != blue
+
+
+@pytest.mark.parametrize("n_samples", [1, 2, 3, 4])
+def test_umap_reducer_handles_very_few_samples(n_samples: int) -> None:
+    n_components = Settings().pipeline.teams.umap_n_components
+    x: FloatArray = np.random.default_rng(0).normal(size=(n_samples, 16))
+    reducer = UmapReducer(n_components=n_components, seed=0)
+    assert reducer.fit_transform(x).shape == (n_samples, n_components)
+    assert reducer.transform(x).shape == (n_samples, n_components)
+
+
+def test_clusterer_with_real_adapters_on_two_single_crop_tracks(tmp_path: Path) -> None:
+    rng = np.random.default_rng(0)
+    teams = Settings().pipeline.teams
+    clusterer = TeamClusterer(
+        embedder=_embedder(tmp_path),
+        reducer=UmapReducer(n_components=teams.umap_n_components, seed=teams.seed),
+        n_teams=teams.n_teams,
+        seed=teams.seed,
+    )
+    result = clusterer.fit_predict_tracks(
+        {0: [_kit_crop(BGR_RED, rng)], 1: [_kit_crop(BGR_BLUE, rng)]}
+    )
+    assert set(result) == {0, 1}
