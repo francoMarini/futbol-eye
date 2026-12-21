@@ -78,6 +78,13 @@ class TeamsConfig(_Frozen):
         lt=0.5,
         description="Fraction of the box trimmed on each side to isolate torso.",
     )
+    degenerate_embedding_rtol: PositiveFloat = Field(
+        default=1e-6,
+        description=(
+            "Embeddings whose rows all lie within this distance of their mean count as "
+            "identical, relative to max(1, norm of the mean) (relative)."
+        ),
+    )
     umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
     embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
 
@@ -94,6 +101,14 @@ class BallConfig(_Frozen):
     max_jump_frame_diag_fraction: PositiveFloat = Field(
         default=0.25,
         description="Largest frame-to-frame ball jump as a fraction of the frame diagonal.",
+    )
+    max_outlier_run_s: PositiveFloat = Field(
+        default=0.2,
+        description=(
+            "Longest run of implausible ball detections treated as false, s. "
+            "0.2 s is 5 frames at 25 fps, about a head or a sideline ball being mistaken "
+            "for the ball; a longer run is taken as a real move and kept."
+        ),
     )
 
 
@@ -118,8 +133,34 @@ class PitchConfig(_Frozen):
         default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
     )
     min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
+    min_homography_det: PositiveFloat = Field(
+        default=1e-12,
+        description="Smallest |det| of the Frobenius-normalised homography; below is degenerate.",
+    )
+    collinearity_tol_m: PositiveFloat = Field(
+        default=0.5,
+        description=(
+            "Pitch points within this distance of a line count as collinear, m. "
+            "0.5 m is about the keypoint localisation noise, so sets that are all on one "
+            "line except one point are rejected as degenerate."
+        ),
+    )
     hold_s: PositiveFloat = Field(
         default=0.5, description="Seconds the last good homography is held when detection fails."
+    )
+    horizon_margin_rel: float = Field(
+        default=0.05,
+        gt=0,
+        lt=1,
+        description=(
+            "Smallest projective depth w = h31*x + h32*y + h33 allowed for an image point, as a "
+            "fraction of w at the bottom-centre pixel (H is sign-normalised so that w > 0 "
+            "there). A ground point's distance from the camera grows like 1/w, so 0.05 keeps "
+            "every camera-polygon vertex within 20x the bottom-centre distance instead of "
+            "hundreds of metres away or mirrored behind the camera when the horizon is in the "
+            "frame. The same fraction of the frame's w scale (|h31|*W + |h32|*H + |h33|) is the "
+            "smallest usable w at the bottom-centre itself."
+        ),
     )
     one_euro_min_cutoff: PositiveFloat = Field(
         default=1.0,

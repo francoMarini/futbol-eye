@@ -44,6 +44,7 @@ futbol-eye = "futbol_eye.cli:app"
 dev = [
     "ruff",
     "mypy",
+    "scipy-stubs",
     "pytest",
     "pytest-cov",
     "hypothesis",
@@ -88,10 +89,17 @@ files = ["src/futbol_eye"]
 module = ["ultralytics.*", "trackers.*", "transformers.*", "umap.*", "roboflow.*", "wandb.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# scikit-learn ships no py.typed marker.
+module = ["sklearn.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not integration and not e2e and not space' --strict-markers"
+addopts = "-m 'not integration and not e2e and not space' --strict-markers --import-mode=importlib"
 filterwarnings = [
+    # Leaked resources (unclosed pipes) must fail the tests, not pass silently.
+    "error::pytest.PytestUnraisableExceptionWarning",
     # Third-party: typer still imports click helpers deprecated in click 8.2+.
     "ignore:'click.utils.get_binary_stream' is deprecated:DeprecationWarning:typer",
     "ignore:'click.utils.get_text_stream' is deprecated:DeprecationWarning:typer",

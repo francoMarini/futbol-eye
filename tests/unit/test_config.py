@@ -25,6 +25,8 @@ def test_defaults_match_spec() -> None:
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.min_points == 4
     assert p.pitch.hold_s == 0.5
+    assert p.pitch.min_homography_det == 1e-12
+    assert p.pitch.collinearity_tol_m == 0.5
     assert p.pitch.length_m == 105.0
     assert p.pitch.width_m == 68.0
     assert p.ball.max_gap_s == 1.0
@@ -35,6 +37,7 @@ def test_defaults_match_spec() -> None:
     assert p.metrics.summary_min_visible_s == 3.0
     assert p.teams.crops_per_track == 5
     assert p.teams.n_teams == 2
+    assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30
     assert s.api.max_input_height == 1080
@@ -43,6 +46,7 @@ def test_defaults_match_spec() -> None:
     assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
     assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
     assert p.ball.max_speed_kmh == 162.0
+    assert p.ball.max_outlier_run_s == 0.2
     assert p.detection.conf == 0.1
 
 

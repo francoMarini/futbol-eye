@@ -49,6 +49,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: uv sync --locked
       - run: make cov
+        env:
+          FUTBOL_EYE_REQUIRE_FFMPEG: "1"
       - name: Coverage summary
         if: always()
         run: |
