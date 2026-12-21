@@ -44,6 +44,7 @@ futbol-eye = "futbol_eye.cli:app"
 dev = [
     "ruff",
     "mypy",
+    "scipy-stubs",
     "pytest",
     "pytest-cov",
     "hypothesis",
