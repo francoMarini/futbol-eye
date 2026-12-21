@@ -14,6 +14,8 @@ hf_hub = pytest.importorskip("huggingface_hub")
 from futbol_eye.pitch.ultralytics_keypoints import UltralyticsKeypointDetector  # noqa: E402
 
 FRAMES = Path(__file__).parents[1] / "fixtures" / "frames"
+# A COCO person pose model (17 keypoints), auto-downloaded by Ultralytics.
+COCO_POSE_WEIGHTS = Path("yolo26n-pose.pt")
 FRAME_NAMES = ["frame_1.jpg", "frame_2.jpg", "frame_3.jpg"]
 
 
@@ -30,7 +32,10 @@ def test_keypoints_on_fixture_frames() -> None:
         revision=models.pitch_revision,
     )
     detector = UltralyticsKeypointDetector(
-        Path(weights), imgsz=pitch.keypoint_imgsz, conf=pitch.keypoint_conf
+        Path(weights),
+        imgsz=pitch.keypoint_imgsz,
+        conf=pitch.keypoint_conf,
+        box_conf=pitch.keypoint_box_conf,
     )
     visible = 0
     for name in FRAME_NAMES:
@@ -41,3 +46,14 @@ def test_keypoints_on_fixture_frames() -> None:
         assert conf.shape == (NUM_KEYPOINTS,)
         visible = max(visible, int((conf > 0).sum()))
     assert visible >= pitch.min_points
+
+
+def test_rejects_pose_model_with_other_keypoint_count() -> None:
+    pitch = PitchConfig()
+    with pytest.raises(ValueError, match=f"expected {NUM_KEYPOINTS} keypoints"):
+        UltralyticsKeypointDetector(
+            COCO_POSE_WEIGHTS,
+            imgsz=pitch.keypoint_imgsz,
+            conf=pitch.keypoint_conf,
+            box_conf=pitch.keypoint_box_conf,
+        )

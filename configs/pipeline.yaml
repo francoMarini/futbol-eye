@@ -48,6 +48,8 @@ pipeline:
     min_points: 4
     # Minimum keypoint confidence.
     keypoint_conf: 0.5
+    # Minimum pitch pose instance (box) confidence (Ultralytics' predict default).
+    keypoint_box_conf: 0.25
     # RANSAC reprojection threshold in pitch metres.
     ransac_reproj_threshold_m: 1.0
     # Maximum RMS reprojection error to accept a homography, m.

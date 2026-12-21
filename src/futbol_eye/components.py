@@ -43,7 +43,10 @@ def build_components(settings: Settings) -> PipelineComponents:
         NullKeypointDetector()
         if resolved.pitch is None
         else UltralyticsKeypointDetector(
-            resolved.pitch, pipeline.pitch.keypoint_imgsz, pipeline.pitch.keypoint_conf
+            resolved.pitch,
+            pipeline.pitch.keypoint_imgsz,
+            pipeline.pitch.keypoint_conf,
+            pipeline.pitch.keypoint_box_conf,
         )
     )
 

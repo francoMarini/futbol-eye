@@ -123,6 +123,12 @@ class PitchConfig(_Frozen):
         le=1,
         description="Minimum keypoint confidence.",
     )
+    keypoint_box_conf: float = Field(
+        default=0.25,
+        ge=0,
+        le=1,
+        description="Minimum pitch pose instance (box) confidence (Ultralytics' predict default).",
+    )
     ransac_reproj_threshold_m: PositiveFloat = Field(
         default=1.0, description="RANSAC reprojection threshold in pitch metres."
     )

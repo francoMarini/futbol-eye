@@ -237,7 +237,7 @@ def analyze(
         built = components.build_components(settings)
     except ModuleNotFoundError as exc:
         _fail(f"{exc}. {ML_EXTRA_HINT}")
-    except ValueError as exc:  # model resolution: bad pin, missing weights
+    except ValueError as exc:  # model resolution or an incompatible model file
         _fail(str(exc))
     out.mkdir(parents=True, exist_ok=True)
     try:
