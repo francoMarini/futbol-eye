@@ -137,6 +137,8 @@ omit = [
     "*/futbol_eye/teams/umap_reducer.py",
     # reason: Hugging Face Hub download adapter, needs the network and huggingface_hub; covered by tests/integration.
     "*/futbol_eye/models/hf_download.py",
+    # reason: builds the real adapters (ml extra, downloaded weights); exercised by tests/integration and the e2e run.
+    "*/futbol_eye/components.py",
 ]
 
 [tool.coverage.report]
