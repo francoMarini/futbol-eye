@@ -86,9 +86,29 @@ def test_pitch_mode_falls_back_to_pixels_when_no_player_qualifies() -> None:
     t = PossessionTracker(CFG)
     players = [
         _player(1, 0, None, image=(100.0, 100.0), box_h=100.0),  # no pitch position
-        _player(2, 1, (50.0, 50.0), image=(900.0, 900.0), box_h=100.0),  # too far on pitch
+        _player(2, 1, None, image=(900.0, 900.0), box_h=100.0),
     ]
     assert t.update(_xy(10.0, 10.0), _xy(110.0, 100.0), players) == 0
+
+
+def test_pitch_far_but_pixel_near_stays_sticky_not_pixel_awarded() -> None:
+    players = [
+        _player(1, 0, (50.0, 50.0), image=(100.0, 100.0)),
+        _player(2, 1, (60.0, 60.0), image=(105.0, 100.0)),
+    ]
+    t = PossessionTracker(CFG)
+    assert t.update(_xy(10.0, 10.0), _xy(100.0, 100.0), players) is None
+    assert t.update(_xy(50.0, 50.0), None, players) == 0
+    assert t.update(_xy(10.0, 10.0), _xy(105.0, 100.0), players) == 0  # still sticky, not 1
+
+
+def test_pixel_tie_breaks_by_lowest_track_id() -> None:
+    t = PossessionTracker(CFG)
+    players = [
+        _player(9, 1, None, image=(90.0, 0.0)),
+        _player(4, 0, None, image=(110.0, 0.0)),
+    ]
+    assert t.update(None, _xy(100.0, 0.0), players) == 0
 
 
 def test_pitch_mode_does_not_use_pixels_when_a_player_qualifies() -> None:

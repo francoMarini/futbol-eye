@@ -3,11 +3,13 @@
 Per frame the nearest player within the possession radius owns the ball, and that player's
 team is in possession. The mode is chosen per frame:
 
-- Pitch mode, when the ball has a pitch position: players with a pitch position are compared
-  by metric distance against `possession_radius_m`. Players without a pitch position are
-  skipped.
-- Pixel mode, when the ball has no pitch position or no player qualified in pitch mode: the
-  image distance to each player is compared against that player's own
+- Pitch mode, when the ball has a usable pitch position and at least one player has a usable
+  pitch position: only this mode decides the frame. Players are compared by metric distance
+  against `possession_radius_m`; players without a pitch position are skipped. If nobody is
+  within the radius the frame is "nobody near" and the sticky last team applies, even when
+  the image positions would be close: a reliable pitch answer is never overridden by pixels.
+- Pixel mode, only when the ball has no usable pitch position or no player has a usable pitch
+  position: the image distance to each player is compared against that player's own
   `possession_radius_box_heights * box_height_px`.
 - If the ball has neither position, nobody is near.
 
@@ -24,7 +26,7 @@ Caller contract: pass only players that have a team assignment, never referees.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -49,9 +51,12 @@ def _finite_or_none(xy: FloatArray | None, name: str) -> FloatArray | None:
     return arr if bool(np.all(np.isfinite(arr))) else None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PlayerSnapshot:
-    """One player in one frame. `pitch_xy` is in metres, `image_xy` and the box height in px."""
+    """One player in one frame. `pitch_xy` is in metres, `image_xy` and the box height in px.
+
+    `eq=False`: identity equality, because numpy array fields have no meaningful `==`.
+    """
 
     track_id: int
     team: int
@@ -83,45 +88,46 @@ class PossessionTracker:
         """Feed one frame and return the team in possession (None before the first owner)."""
         ball_p = _finite_or_none(ball_pitch, "ball_pitch")
         ball_i = _finite_or_none(ball_image, "ball_image")
-        owner = None
-        if ball_p is not None:
-            owner = self._nearest_on_pitch(ball_p, players)
-        if owner is None and ball_i is not None:
-            owner = self._nearest_in_image(ball_i, players)
+        owner: PlayerSnapshot | None = None
+        pitch_cands = (
+            [
+                (p, xy)
+                for p in players
+                if (xy := _finite_or_none(p.pitch_xy, "pitch_xy")) is not None
+            ]
+            if ball_p is not None
+            else []
+        )
+        if ball_p is not None and pitch_cands:
+            owner = _best_within(
+                (p, float(np.linalg.norm(xy - ball_p)), self._cfg.possession_radius_m)
+                for p, xy in pitch_cands
+            )
+        elif ball_i is not None:
+            owner = _best_within(
+                (
+                    p,
+                    float(np.linalg.norm(xy - ball_i)),
+                    self._cfg.possession_radius_box_heights * p.box_height_px,
+                )
+                for p in players
+                if (xy := _finite_or_none(p.image_xy, "image_xy")) is not None
+            )
         if owner is not None:
             self._team = owner.team
         return self._team
 
-    def _nearest_on_pitch(
-        self, ball: FloatArray, players: Sequence[PlayerSnapshot]
-    ) -> PlayerSnapshot | None:
-        best: tuple[float, int] | None = None
-        owner: PlayerSnapshot | None = None
-        for p in players:
-            xy = _finite_or_none(p.pitch_xy, "pitch_xy")
-            if xy is None:
-                continue
-            dist = float(np.linalg.norm(xy - ball))
-            if dist <= self._cfg.possession_radius_m and (
-                best is None or (dist, p.track_id) < best
-            ):
-                best, owner = (dist, p.track_id), p
-        return owner
 
-    def _nearest_in_image(
-        self, ball: FloatArray, players: Sequence[PlayerSnapshot]
-    ) -> PlayerSnapshot | None:
-        best: tuple[float, int] | None = None
-        owner: PlayerSnapshot | None = None
-        for p in players:
-            xy = _finite_or_none(p.image_xy, "image_xy")
-            if xy is None:
-                continue
-            dist = float(np.linalg.norm(xy - ball))
-            reach = self._cfg.possession_radius_box_heights * p.box_height_px
-            if dist <= reach and (best is None or (dist, p.track_id) < best):
-                best, owner = (dist, p.track_id), p
-        return owner
+def _best_within(
+    candidates: Iterable[tuple[PlayerSnapshot, float, float]],
+) -> PlayerSnapshot | None:
+    """Nearest candidate with distance <= its reach; ties go to the lowest track_id."""
+    best: tuple[float, int] | None = None
+    owner: PlayerSnapshot | None = None
+    for p, dist, reach in candidates:
+        if dist <= reach and (best is None or (dist, p.track_id) < best):
+            best, owner = (dist, p.track_id), p
+    return owner
 
 
 def possession_shares(per_frame: Sequence[int | None]) -> dict[int, float]:
