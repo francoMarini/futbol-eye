@@ -246,6 +246,17 @@ class PipelineConfig(_Frozen):
         description="Share of frames with reliable homography needed for demo.",
     )
 
+    @model_validator(mode="after")
+    def _detector_feeds_low_band(self) -> Self:
+        # trackers 2.7.1 treats every detection below high_conf_det_threshold as "low" (no lower
+        # bound), so the detector floor must sit strictly under it.
+        if self.detection.conf >= self.tracking.high_conf_det_threshold:
+            raise ValueError(
+                "detection.conf must be < tracking.high_conf_det_threshold, "
+                "or ByteTrack never sees low-confidence detections"
+            )
+        return self
+
 
 class ModelsConfig(_Frozen):
     detector_repo: str = Field(
