@@ -13,6 +13,7 @@ def test_logging_emits_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert data["event"] == "hello"
     assert data["answer"] == 42
     assert data["level"] == "info"
+    assert data["logger"] == "test"
 
 
 def test_logging_console_mode(capsys: pytest.CaptureFixture[str]) -> None:
@@ -25,3 +26,8 @@ def test_logging_respects_level(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(level="WARNING", json=True)
     get_logger("test").info("quiet")
     assert capsys.readouterr().out == ""
+
+
+def test_configure_logging_rejects_unknown_level() -> None:
+    with pytest.raises(ValueError, match="Unknown log level"):
+        configure_logging(level="LOUD")  # type: ignore[arg-type]
