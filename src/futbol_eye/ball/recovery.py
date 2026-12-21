@@ -71,7 +71,23 @@ def select_ball(dets: Detections) -> FloatArray | None:
     return np.array([(box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0], dtype=np.float64)
 
 
-def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallConfig) -> BallTrack:
+def _cut_mask(breaks: NDArray[np.bool_] | None, n: int) -> NDArray[np.bool_]:
+    """Validated scene-cut mask; `breaks[i]` True means a cut between frames i-1 and i."""
+    if breaks is None:
+        return np.zeros(n, dtype=np.bool_)
+    brk = np.asarray(breaks, dtype=np.bool_)
+    if brk.shape != (n,):
+        raise ValueError(f"breaks must have shape ({n},), got {brk.shape}")
+    return brk
+
+
+def reject_outliers(
+    track: BallTrack,
+    fps: float,
+    frame_diag: float,
+    cfg: BallConfig,
+    breaks: NDArray[np.bool_] | None = None,
+) -> BallTrack:
     """Set implausible ball positions to NaN with a single anchored walk.
 
     The last accepted sample is the anchor. A sample is accepted when the jump from the anchor
@@ -85,15 +101,39 @@ def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallCo
     and by dropping a leading chain no longer than the run limit when a re-anchor abandons it.
     Tracks with fewer than three observed samples are returned unchanged, since it is impossible
     to tell which of two inconsistent samples is wrong.
+
+    `breaks` marks scene cuts with the kinematics convention: `breaks[i]` True means a cut
+    between frames i-1 and i. A cut is a forced re-anchor: the walk restarts after it as if the
+    track began there, so a jump across a cut is never rejected. Each shot is walked on its own
+    with the rules above (a shot with fewer than three observed samples is kept unchanged).
     """
     check_fps(fps)
+    brk = _cut_mask(breaks, len(track))
     idx = np.flatnonzero(np.isfinite(track.image_xy).all(axis=1))
-    n = len(idx)
-    if n < _MIN_POINTS_FOR_EDGE_RULE:
+    if len(idx) < _MIN_POINTS_FOR_EDGE_RULE:
         return replace(track)
     max_run = max(1, int(np.floor(cfg.max_outlier_run_s * fps + _FRAME_EPS)))
-    ok = _plausibility(track, idx, fps, frame_diag, cfg)
+    shot = np.cumsum(brk)[idx]
+    drop: list[NDArray[np.intp]] = []
+    for s in np.unique(shot):
+        sub = idx[shot == s]
+        if len(sub) < _MIN_POINTS_FOR_EDGE_RULE:
+            continue
+        keep = _anchored_walk(_plausibility(track, sub, fps, frame_diag, cfg), sub, max_run)
+        drop.append(sub[~keep])
+    dropped = np.concatenate(drop) if drop else np.zeros(0, dtype=np.intp)
+    image = track.image_xy.copy()
+    pitch = track.pitch_xy.copy()
+    image[dropped] = np.nan
+    pitch[dropped] = np.nan
+    return BallTrack(image_xy=image, pitch_xy=pitch, interpolated=track.interpolated)
 
+
+def _anchored_walk(
+    ok: Callable[[int, int], bool], idx: NDArray[np.intp], max_run: int
+) -> NDArray[np.bool_]:
+    """Keep mask over the observed samples `idx` of one shot (see `reject_outliers`)."""
+    n = len(idx)
     start = 0
     while start < n - 1 and not ok(start, start + 1) and idx[start + 1] - idx[0] <= max_run:
         start += 1
@@ -118,12 +158,7 @@ def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallCo
             anchor, initial, i, run_start = run_start, False, run_start + 1, -1
         else:
             i += 1
-    drop = idx[~keep]
-    image = track.image_xy.copy()
-    pitch = track.pitch_xy.copy()
-    image[drop] = np.nan
-    pitch[drop] = np.nan
-    return BallTrack(image_xy=image, pitch_xy=pitch, interpolated=track.interpolated)
+    return keep
 
 
 def _plausibility(
@@ -143,23 +178,33 @@ def _plausibility(
     return ok
 
 
-def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack:
+def interpolate_gaps(
+    track: BallTrack, fps: float, cfg: BallConfig, breaks: NDArray[np.bool_] | None = None
+) -> BallTrack:
     """Fill short gaps between two observed points by linear interpolation.
 
     The gap is counted in missing frames. It is filled when that count is at most
     `cfg.max_gap_s * fps`, so a gap of exactly `max_gap_s` is filled and a longer one stays NaN.
     Filled frames are flagged in `interpolated`.
     Pitch positions are filled only when both endpoints have one.
+
+    `breaks[i]` True means a scene cut between frames i-1 and i (the kinematics convention).
+    A gap whose span, from the last observed frame before it to the first observed frame after
+    it, contains a cut is never filled: the two endpoints belong to different shots.
     """
     check_fps(fps)
     n = len(track)
+    brk = _cut_mask(breaks, n)
     observed = np.isfinite(track.image_xy).all(axis=1)
     idx = np.flatnonzero(observed)
     if len(idx) < _XY:
         return replace(track)
     max_frames = int(np.floor(cfg.max_gap_s * fps + _FRAME_EPS))
     left, right = idx[:-1], idx[1:]
-    fillable = (right - left - 1) <= max_frames
+    # cuts[i] counts the cuts at frames 0..i, so cuts[right] - cuts[left] counts the cuts
+    # strictly after `left` up to and including `right`: exactly those inside the span.
+    cuts = np.cumsum(brk)
+    fillable = ((right - left - 1) <= max_frames) & (cuts[right] == cuts[left])
 
     t = np.arange(n)
     k = np.searchsorted(idx, t, side="right") - 1

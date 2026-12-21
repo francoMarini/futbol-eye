@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from numpy.typing import NDArray
 
 from futbol_eye.ball.recovery import BallTrack, interpolate_gaps, reject_outliers, select_ball
 from futbol_eye.config import BallConfig
@@ -183,6 +184,82 @@ def test_clean_track_unchanged_by_reject() -> None:
     track = _track(6, {i: (float(i), 0.0) for i in range(6)})
     out = reject_outliers(track, FPS, DIAG, CFG)
     np.testing.assert_array_equal(out.image_xy, track.image_xy)
+
+
+def _cut_at(n: int, *frames: int) -> NDArray[np.bool_]:
+    breaks = np.zeros(n, dtype=np.bool_)
+    breaks[list(frames)] = True
+    return breaks
+
+
+def test_gap_across_scene_cut_stays_missing() -> None:
+    track = _track(12, {0: (0.0, 0.0), 11: (110.0, 220.0)})
+    out = interpolate_gaps(track, FPS, CFG, breaks=_cut_at(12, 6))
+    assert np.isnan(out.image_xy[1:11]).all()
+    assert np.isnan(out.pitch_xy[1:11]).all()
+    assert not out.interpolated.any()
+
+
+def test_cut_on_right_endpoint_blocks_fill() -> None:
+    # breaks[11] puts the cut between frames 10 and 11, inside the span 0..11.
+    track = _track(12, {0: (0.0, 0.0), 11: (110.0, 220.0)})
+    out = interpolate_gaps(track, FPS, CFG, breaks=_cut_at(12, 11))
+    assert not out.interpolated.any()
+
+
+def test_same_gap_without_cut_is_filled() -> None:
+    track = _track(12, {0: (0.0, 0.0), 11: (110.0, 220.0)})
+    out = interpolate_gaps(track, FPS, CFG, breaks=np.zeros(12, dtype=np.bool_))
+    assert out.interpolated[1:11].all()
+    np.testing.assert_allclose(out.image_xy[5], [50.0, 100.0])
+
+
+def test_cut_outside_gap_does_not_block_fill() -> None:
+    # A cut on the left endpoint (between frames -1 and 0) is outside the span 0..11.
+    track = _track(14, {0: (0.0, 0.0), 11: (110.0, 220.0), 13: (130.0, 260.0)})
+    out = interpolate_gaps(track, FPS, CFG, breaks=_cut_at(14, 0, 13))
+    assert out.interpolated[1:11].all()
+    assert not out.interpolated[12]
+
+
+def test_breaks_must_match_track_length() -> None:
+    track = _track(5, {0: (0.0, 0.0), 4: (4.0, 4.0)})
+    with pytest.raises(ValueError, match="breaks"):
+        interpolate_gaps(track, FPS, CFG, breaks=np.zeros(4, dtype=np.bool_))
+    with pytest.raises(ValueError, match="breaks"):
+        reject_outliers(track, FPS, DIAG, CFG, breaks=np.zeros(6, dtype=np.bool_))
+
+
+def _jump_track() -> BallTrack:
+    # Five frames near the origin, then five frames 60 m away: a run of exactly
+    # max_outlier_run_s (5 frames at 25 fps), so without a cut it is rejected as outliers.
+    track = _track(10, {i: (float(i), 0.0) for i in range(10)})
+    track.pitch_xy[5:] = [[60.0 + 0.1 * i, 0.0] for i in range(5)]
+    return track
+
+
+def test_jump_without_cut_is_rejected() -> None:
+    out = reject_outliers(_jump_track(), FPS, DIAG, CFG)
+    assert np.isnan(out.image_xy[5:]).all()
+    assert np.isfinite(out.image_xy[:5]).all()
+
+
+def test_jump_right_after_cut_is_not_rejected() -> None:
+    out = reject_outliers(_jump_track(), FPS, DIAG, CFG, breaks=_cut_at(10, 5))
+    assert np.isfinite(out.image_xy).all()
+    assert np.isfinite(out.pitch_xy).all()
+
+
+def test_cut_starts_a_fresh_walk_with_its_own_outlier_guard() -> None:
+    # After the cut, the first sample is itself bad: the new walk drops it like a bad
+    # first sample at the start of the track.
+    track = _track(20, {i: (float(i), 0.0) for i in range(20)})
+    track.pitch_xy[8:] = [[60.0 + 0.1 * i, 0.0] for i in range(12)]
+    track.pitch_xy[8] = (0.0, 50.0)
+    out = reject_outliers(track, FPS, DIAG, CFG, breaks=_cut_at(20, 8))
+    assert np.isnan(out.image_xy[8]).all()
+    assert np.isfinite(out.image_xy[:8]).all()
+    assert np.isfinite(out.image_xy[9:]).all()
 
 
 def test_track_rejects_inconsistent_shapes() -> None:
