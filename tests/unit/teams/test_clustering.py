@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from futbol_eye.config import TeamsConfig
 from futbol_eye.domain.types import FloatArray
 from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.pca_reducer import PcaReducer
@@ -110,17 +111,27 @@ class _ConstantEmbedder:
         return np.tile(self._vector, (len(crops), 1))
 
 
-_RNG_VECTOR = np.random.default_rng(5).normal(size=64).astype(np.float32).astype(np.float64)
+_CONSTANT_CASES = [
+    (np.full(8, 0.1), (6, 7, 9)),
+    (np.random.default_rng(5).normal(size=64), (6, 7, 9)),
+    (np.full(768, 0.1, dtype=np.float32), (7, 9)),
+    (np.random.default_rng(5).normal(size=768).astype(np.float32), (6, 7, 9)),
+]
+_CONSTANT_PARAMS = [
+    pytest.param(vec, n, id=f"{vec.dtype}-{vec.size}-{n}tracks")
+    for vec, counts in _CONSTANT_CASES
+    for n in counts
+]
 
 
-@pytest.mark.parametrize("vector", [np.full(8, 0.1), _RNG_VECTOR])
-@pytest.mark.parametrize("n_tracks", [6, 7, 9])
+@pytest.mark.parametrize(("vector", "n_tracks"), _CONSTANT_PARAMS)
 @pytest.mark.parametrize("seed", [0, 1, 2, 3])
 def test_constant_float_embeddings_give_team_zero(
     vector: FloatArray, n_tracks: int, seed: int
 ) -> None:
+    # One crop per track: with more crops the per-track vote would hide a split.
     clusterer = TeamClusterer(_ConstantEmbedder(vector), PcaReducer(2, seed), 2, seed)
-    crops = {i: [solid(RED)] * 3 for i in range(n_tracks)}
+    crops = {i: [solid(RED)] for i in range(n_tracks)}
     assert set(clusterer.fit_predict_tracks(crops).values()) == {0}
 
 
@@ -134,6 +145,16 @@ def test_kits_still_split_with_float_embeddings() -> None:
     assert teams[1] == teams[2] != teams[3] == teams[4]
 
 
-def test_rtol_is_configurable() -> None:
-    clusterer = TeamClusterer(FakeEmbedder(), PcaReducer(2, 0), 2, 0, degenerate_rtol=10.0)
-    assert set(clusterer.fit_predict_tracks(_kits()).values()) == {0}
+def test_configured_rtol_changes_outcome_on_near_identical_set() -> None:
+    class NearIdentical:
+        def embed(self, crops: Sequence[NDArray[np.uint8]]) -> FloatArray:
+            noise = np.random.default_rng(0).normal(scale=1e-4, size=(len(crops), 8))
+            return np.full((len(crops), 8), 0.5) + noise
+
+    crops = {i: [solid(RED)] for i in range(8)}
+    default = TeamClusterer(NearIdentical(), PcaReducer(2, 0), 2, 0)
+    assert len(set(default.fit_predict_tracks(crops).values())) == 2
+
+    loose_rtol = TeamsConfig(degenerate_embedding_rtol=1e-2).degenerate_embedding_rtol
+    loose = TeamClusterer(NearIdentical(), PcaReducer(2, 0), 2, 0, degenerate_rtol=loose_rtol)
+    assert set(loose.fit_predict_tracks(crops).values()) == {0}
