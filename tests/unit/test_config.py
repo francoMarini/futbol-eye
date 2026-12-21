@@ -114,3 +114,10 @@ def test_configs_pipeline_yaml_equals_defaults(monkeypatch: pytest.MonkeyPatch) 
     assert path.is_file()
     monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(path))
     assert Settings().pipeline == PipelineConfig()
+
+
+def test_missing_config_file_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = tmp_path / "nope.yaml"
+    monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(missing))
+    with pytest.raises(FileNotFoundError, match=r"nope\.yaml"):
+        Settings()

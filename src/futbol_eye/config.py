@@ -303,6 +303,8 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         yaml_file = os.environ.get("FUTBOL_EYE_CONFIG_FILE") or None
+        if yaml_file is not None and not Path(yaml_file).is_file():
+            raise FileNotFoundError(f"FUTBOL_EYE_CONFIG_FILE points to a missing file: {yaml_file}")
         return (
             init_settings,
             env_settings,
