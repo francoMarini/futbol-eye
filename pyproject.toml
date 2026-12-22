@@ -19,7 +19,7 @@ dependencies = [
     "fastapi>=0.110",
     "python-multipart>=0.0.13",
     "uvicorn>=0.30",
-    "rq>=2",
+    "rq>=3.1",
     "redis>=5",
     "supervision>=0.31",
 ]
@@ -34,6 +34,8 @@ ml = [
     "umap-learn",
     "trackers==2.7.1",
     "huggingface_hub",
+    # The HTTP client of huggingface_hub, whose errors our Hub adapter handles.
+    "httpx2>=2",
 ]
 train = [
     "roboflow",

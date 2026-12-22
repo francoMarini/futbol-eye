@@ -466,6 +466,7 @@ dependencies = [
 
 [package.optional-dependencies]
 ml = [
+    { name = "httpx2" },
     { name = "huggingface-hub" },
     { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
@@ -500,6 +501,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
+    { name = "httpx2", marker = "extra == 'ml'", specifier = ">=2" },
     { name = "huggingface-hub", marker = "extra == 'ml'" },
     { name = "huggingface-hub", marker = "extra == 'train'" },
     { name = "numpy", specifier = ">=2" },
@@ -510,7 +512,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6" },
     { name = "redis", specifier = ">=5" },
     { name = "roboflow", marker = "extra == 'train'" },
-    { name = "rq", specifier = ">=2" },
+    { name = "rq", specifier = ">=3.1" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "structlog", specifier = ">=24" },
