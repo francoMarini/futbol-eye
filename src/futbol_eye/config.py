@@ -323,7 +323,7 @@ class QueueConfig(_Frozen):
     job_timeout_s: PositiveInt = Field(default=900, description="Hard per-job timeout, s.")
     job_ttl_s: PositiveInt = Field(
         default=86400,
-        description="Seconds a finished job is kept (24 h).",
+        description="Seconds a job is kept while queued, and again once finished (24 h).",
     )
     queue_name: str = Field(
         default="analysis", min_length=1, description="RQ queue shared by the API and the worker."

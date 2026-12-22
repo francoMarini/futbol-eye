@@ -126,6 +126,7 @@ class JobService:
             job_id,
             job_id=job_id,
             job_timeout=self._cfg.job_timeout_s,
+            ttl=self._cfg.job_ttl_s,  # a job still queued expires in step with the purge
             result_ttl=self._cfg.job_ttl_s,
             failure_ttl=self._cfg.job_ttl_s,
         )

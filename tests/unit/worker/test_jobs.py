@@ -151,7 +151,13 @@ def test_enqueue_options(redis: FakeRedis, store: LocalArtifactStore) -> None:
     job = Job.fetch(JOB, connection=redis)
     assert job.func_name == "futbol_eye.worker.jobs.run_analysis"
     assert job.args == (JOB,)
-    assert (job.timeout, job.result_ttl, job.failure_ttl) == (123, 456, 456)
+    assert (job.timeout, job.result_ttl, job.failure_ttl, job.ttl) == (123, 456, 456, 456)
+
+
+def test_queued_job_expires_with_the_job_ttl(redis: FakeRedis, store: LocalArtifactStore) -> None:
+    cfg = QueueConfig(job_ttl_s=456)
+    JobService(Queue(connection=redis, is_async=True), store, cfg).submit(JOB)
+    assert 0 < redis.ttl(Job.key_for(JOB)) <= cfg.job_ttl_s
 
 
 def test_progress_recorded(
