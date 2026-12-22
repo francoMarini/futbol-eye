@@ -13,7 +13,9 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
 ## Decision
 
 - Jobs run on RQ with Redis as the broker. Job state and progress live in Redis with a TTL
-  (`QueueConfig.job_ttl_s`, 24 h by default); the timeout comes from `QueueConfig.job_timeout_s`.
+  (`QueueConfig.job_ttl_s`, 24 h by default): it applies to a job still queued (`ttl`) and to a
+  finished or failed one (`result_ttl`, `failure_ttl`). The timeout comes from
+  `QueueConfig.job_timeout_s`.
 - The API and the worker share one volume, rooted at `StorageConfig.root`. Redis carries only
   the job id and small status data, never video bytes.
 - `ArtifactStore` is a small protocol and `LocalArtifactStore` implements it on that volume.
@@ -30,12 +32,25 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   (the directory or any file inside) is older than `now - seconds`, and returns the count. It
   skips entries that are not valid job ids, so a stray file in the root is never deleted.
   The caller passes `now`, which keeps the purge deterministic in tests.
-- Artifacts are deleted when the job TTL expires, by calling the purge with
-  `QueueConfig.job_ttl_s`, and when a job fails.
+- Artifacts are deleted when the job TTL expires and when a job fails. The purge runs with
+  `QueueConfig.job_ttl_s` as its age limit in the API lifespan, once at start-up and then every
+  `QueueConfig.purge_interval_s`, and once more when a worker starts. A job directory can
+  therefore outlive the TTL by up to one purge interval.
+- Deleting a job removes its directory at once. A queued or finished job is also deleted from
+  Redis. A running job is not: the stop command reaches the worker asynchronously, and the
+  worker then still writes progress and the `stopped` status to the job hash. Writes after a
+  delete would recreate the hash with no expiry, an orphan key per deleted running job. So the
+  API instead marks the hash with a `futbol_eye_deleted` field and sets its expiry to
+  `job_ttl_s`. Later writes from the worker keep that expiry (RQ's failure handling sets
+  `failure_ttl` again), and the API treats a marked job as unknown: GET answers 404, a second
+  DELETE answers 404. The cost is one small hash per deleted running job (plus RQ's
+  failed-job registry entry), kept until the TTL, and the job stays visible as `stopped` in
+  RQ's own tools until then. The worker may also recreate the job directory with partial
+  outputs before it is killed; the purge removes it after the TTL.
 
 ## Consequences
 
 Disk use is bounded by roughly the TTL times the submission rate. A client must fetch its
 results within 24 h. With a shared volume the API and worker must run on the same host or on
-a network filesystem. The artifact names are duplicated in `pipeline/run.py`; they must stay
-equal to `ArtifactName`.
+a network filesystem. The artifact names are defined once, in `domain/artifacts.py`
+(`ArtifactName`), which both the pipeline and the store use.
