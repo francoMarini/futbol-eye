@@ -68,6 +68,8 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
         --no-install-package opencv-python
 COPY tests ./tests
 USER app
+# Everything the integration tests need is in this image, so a skipped test is a failure.
+ENV FUTBOL_EYE_FAIL_ON_SKIP=1
 HEALTHCHECK NONE
 CMD ["pytest", "-m", "integration", "tests/integration"]
 

@@ -1,4 +1,4 @@
-.PHONY: setup lint format typecheck test cov
+.PHONY: setup lint format typecheck test cov e2e
 
 setup:
 	uv sync
@@ -20,3 +20,9 @@ test:
 
 cov:
 	uv run pytest --cov --cov-report=term-missing
+
+# Needs Docker. Leaves the stack up; stop it with `docker compose down`.
+e2e: export COMPOSE_FILE = docker-compose.yml:tests/e2e/compose.yml
+e2e:
+	docker compose up --detach --wait
+	uv run pytest -m e2e tests/e2e -x -s

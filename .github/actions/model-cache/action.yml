@@ -1,0 +1,43 @@
+name: Restore model cache
+description: >-
+  Restore the downloaded model weights, keyed on the revisions pinned in the image, into a
+  directory to mount on /models. Sets MODELS_DIR.
+
+inputs:
+  image:
+    description: Local image that holds the pinned revisions.
+    required: true
+
+outputs:
+  key:
+    description: Cache key.
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: '"true" when the cache was found.'
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        revisions=$(docker run --rm "$IMAGE" python -c '
+        from futbol_eye.config import ModelsConfig
+        m = ModelsConfig()
+        print("-".join(str(r)[:12] for r in (m.detector_revision, m.pitch_revision, m.siglip_revision)))
+        ')
+        echo "key=models-v1-$revisions" >> "$GITHUB_OUTPUT"
+        echo "MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
+    - id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.MODELS_DIR }}
+        key: ${{ steps.key.outputs.key }}
+    # The containers run as uid 1000, which is not the runner's user.
+    - shell: bash
+      run: |
+        mkdir -p "$MODELS_DIR"
+        sudo chown -R 1000:1000 "$MODELS_DIR"

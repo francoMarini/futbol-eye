@@ -1,10 +1,13 @@
 name: Build image
-description: Build the runtime image into the local Docker daemon, smoke-test it, report its size.
+description: Build an image stage into the local Docker daemon and report its size. The runtime stage is also smoke-tested.
 
 inputs:
   image:
     description: Local tag for the built image.
     required: true
+  target:
+    description: Dockerfile stage to build.
+    default: runtime
   cache-to:
     description: Buildx cache export; empty to only read the cache.
     default: ""
@@ -17,13 +20,15 @@ runs:
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
           /opt/hostedtoolcache
+        # Later steps (setup-uv) install tools here again.
+        sudo mkdir -m 777 /opt/hostedtoolcache
         df -h /
     - uses: docker/setup-buildx-action@v4
     - uses: docker/build-push-action@v7
       with:
         context: .
         file: docker/Dockerfile
-        target: runtime
+        target: ${{ inputs.target }}
         tags: ${{ inputs.image }}
         load: true
         push: false
@@ -31,6 +36,7 @@ runs:
         cache-from: type=gha
         cache-to: ${{ inputs.cache-to }}
     - name: Smoke test
+      if: inputs.target == 'runtime'
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
