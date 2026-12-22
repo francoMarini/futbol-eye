@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from fakeredis import FakeRedis
 from rq import Queue
+from rq.exceptions import InvalidJobOperation
 from rq.job import Job
 from rq.job import JobStatus as RqStatus
 
@@ -341,5 +342,32 @@ def test_delete_finished_job(
 def test_delete_when_only_store_dir_remains(redis: FakeRedis, store: LocalArtifactStore) -> None:
     _upload(store)
     service = _service(redis, store, is_async=True)
+    assert service.cancel_or_delete(JOB) is True
+    assert not store.job_dir(JOB).exists()
+
+
+def _vanish(monkeypatch: pytest.MonkeyPatch) -> None:
+    def gone(self: Job, refresh: bool = True) -> RqStatus:
+        raise InvalidJobOperation("job vanished")
+
+    monkeypatch.setattr(Job, "get_status", gone)
+
+
+def test_get_job_vanishing_mid_call_is_none(
+    redis: FakeRedis, store: LocalArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(redis, store, is_async=True)
+    service.submit(JOB)
+    _vanish(monkeypatch)
+    assert service.get(JOB) is None
+
+
+def test_cancel_job_vanishing_mid_call_still_cleans_store(
+    redis: FakeRedis, store: LocalArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(redis, store, is_async=True)
+    _upload(store)
+    service.submit(JOB)
+    _vanish(monkeypatch)
     assert service.cancel_or_delete(JOB) is True
     assert not store.job_dir(JOB).exists()

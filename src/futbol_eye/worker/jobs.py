@@ -120,7 +120,10 @@ class JobService:
         job = self._fetch(job_id)
         if job is None:
             return None
-        status = _map_status(job.get_status())
+        try:
+            status = _map_status(job.get_status())
+        except InvalidJobOperation:  # the job expired or was deleted since the fetch
+            return None
         progress = float(job.meta.get(_PROGRESS_KEY, 0.0))
         if status is JobStatus.SUCCEEDED:
             progress = _DONE
@@ -143,7 +146,10 @@ class JobService:
         return known
 
     def _drop(self, job: Job) -> None:
-        status = job.get_status()
+        try:
+            status = job.get_status()
+        except InvalidJobOperation:  # already gone: nothing left to stop
+            return
         if status is RqStatus.STARTED:
             # InvalidJobOperation: not attached to a worker yet; deleting the job is enough.
             with contextlib.suppress(InvalidJobOperation):
