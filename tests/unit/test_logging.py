@@ -1,19 +1,9 @@
 import json
 import logging as stdlib_logging
-from collections.abc import Iterator
 
 import pytest
 
 from futbol_eye.logging import configure_logging, get_logger
-
-
-@pytest.fixture(autouse=True)
-def _drop_stdlib_handler() -> Iterator[None]:
-    """Do not leave our root handler bound to a closed capture stream."""
-    yield
-    root = stdlib_logging.getLogger()
-    for handler in [h for h in root.handlers if getattr(h, "_futbol_eye_handler", False)]:
-        root.removeHandler(handler)
 
 
 def test_logging_emits_json(capsys: pytest.CaptureFixture[str]) -> None:
