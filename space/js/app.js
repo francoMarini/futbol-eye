@@ -56,24 +56,9 @@ function renderPicker() {
   );
 }
 
-function renderPossession(stats, names) {
-  const percents = possessionPercents(stats.possession);
-  byId('no-possession').hidden = percents !== null;
-  byId('shares').hidden = percents === null;
-  if (percents === null) return;
-  byId('share').replaceChildren(
-    ...percents.map((percent, team) =>
-      element(
-        'div',
-        {},
-        element('div', { className: 'number' }, `${percent}`, element('small', {}, '%')),
-        names[team],
-      ),
-    ),
-  );
-  byId('bar').replaceChildren(
-    ...percents.map((percent, team) => swatch(stats.team_colors[team], percent)),
-  );
+function shareColumn(percent, name) {
+  const number = element('div', { className: 'number' }, `${percent}`, element('small', {}, '%'));
+  return element('div', {}, number, name);
 }
 
 function teamTable(stats, team, name) {
@@ -102,16 +87,41 @@ function teamTable(stats, team, name) {
   );
 }
 
-function renderStats(stats) {
+/** Everything the page shows from `stats`, built without touching the page. */
+function buildFigures(stats) {
   const names = teamNames(stats.team_colors);
-  renderPossession(stats, names);
-  byId('teams').replaceChildren(...names.map((name, team) => teamTable(stats, team, name)));
-  for (const node of document.querySelectorAll('[data-duration]')) {
-    node.textContent = Math.round(stats.clip.duration_s);
+  const percents = possessionPercents(stats.possession);
+  return {
+    seconds: Math.round(stats.clip.duration_s),
+    hasShares: percents !== null,
+    shares: (percents ?? []).map((percent, team) => shareColumn(percent, names[team])),
+    bar: (percents ?? []).map((percent, team) => swatch(stats.team_colors[team], percent)),
+    tables: names.map((name, team) => teamTable(stats, team, name)),
+  };
+}
+
+/** The figures of `clip`, or null when its stats cannot be loaded or used. */
+async function loadFigures(clip) {
+  try {
+    return buildFigures(await fetchJson(clip.stats));
+  } catch (error) {
+    console.error(`${clip.stats}:`, error);
+    return null;
   }
 }
 
-function renderClip(clip, stats, play) {
+function renderFigures(figures) {
+  byId('no-possession').hidden = figures.hasShares;
+  byId('shares').hidden = !figures.hasShares;
+  byId('share').replaceChildren(...figures.shares);
+  byId('bar').replaceChildren(...figures.bar);
+  byId('teams').replaceChildren(...figures.tables);
+  for (const node of document.querySelectorAll('[data-duration]')) {
+    node.textContent = figures.seconds;
+  }
+}
+
+function renderClip(clip, figures, play) {
   byId('clips')
     .querySelectorAll('button')
     .forEach((button, index) => {
@@ -126,7 +136,7 @@ function renderClip(clip, stats, play) {
   if (play && !reducedMotion.matches) video.play().catch(() => {});
 
   byId('match').textContent = clip.match;
-  const cut = stats ? `Cut to ${Math.round(stats.clip.duration_s)} s` : 'Cut';
+  const cut = figures ? `Cut to ${figures.seconds} s` : 'Cut';
   byId('credit').replaceChildren(
     'Video by ',
     ...creditLinks(clip),
@@ -134,18 +144,18 @@ function renderClip(clip, stats, play) {
     `Processed in ${Math.round(clip.processing_seconds)} s on CPU.`,
   );
 
-  byId('stats-error').hidden = stats !== null;
-  byId('possession').hidden = stats === null;
-  byId('tracks').hidden = stats === null;
-  if (stats) renderStats(stats);
+  byId('stats-error').hidden = figures !== null;
+  byId('possession').hidden = figures === null;
+  byId('tracks').hidden = figures === null;
+  if (figures) renderFigures(figures);
 }
 
 /** Load the figures of `clip`, then change everything at once: video and figures always match. */
 async function show(clip, play) {
   lastRequest += 1;
   const request = lastRequest;
-  const stats = await fetchJson(clip.stats).catch(() => null);
-  if (request === lastRequest) renderClip(clip, stats, play); // else another clip was chosen
+  const figures = await loadFigures(clip);
+  if (request === lastRequest) renderClip(clip, figures, play); // else another clip was chosen
 }
 
 async function start() {

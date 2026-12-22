@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
@@ -162,16 +163,17 @@ def test_a_slow_answer_does_not_replace_the_clip_chosen_after_it(page: Page) -> 
     _expect_clip_one(page)
     with page.expect_response("**/one/stats.json"):
         _clip_button(page, "Alfa v Beta").click()
-    with page.expect_response("**/two/stats.json"):
-        held[0].continue_()
-    page.wait_for_load_state("networkidle")
+    # An unusable late answer, because the page logs it: that tells when it was handled.
+    with page.expect_console_message(lambda message: "two/stats.json" in message.text):
+        held[0].fulfill(json={})
 
     _expect_clip_one(page)
     expect(_clip_button(page, "Alfa v Beta")).to_have_attribute("aria-pressed", "true")
 
 
-def test_missing_stats_are_reported(page: Page) -> None:
-    page.route("**/two/stats.json", lambda route: route.fulfill(status=404))
+@pytest.mark.parametrize("answer", [{"status": 404}, {"json": {}}], ids=["missing", "malformed"])
+def test_unusable_stats_are_reported(page: Page, answer: dict[str, Any]) -> None:
+    page.route("**/two/stats.json", lambda route: route.fulfill(**answer))
     page.goto("./")
     _expect_clip_one(page)
 
