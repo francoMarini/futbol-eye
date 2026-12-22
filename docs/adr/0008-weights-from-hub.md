@@ -10,7 +10,7 @@ The pipeline needs three sets of weights: the detector, the pitch keypoint model
 Baking them into the Docker image would tie the code lifecycle to the model lifecycle and make
 the image large. The detector and pitch models are published by the owner's training notebook
 to the Hub as `best.pt`, next to `metrics.json` and a model card. The pipeline must also run
-without them (before they were published, and for the end-to-end test).
+without them, as it had to before they were published.
 
 ## Decision
 

@@ -8,15 +8,20 @@ for container in $(docker compose ps --quiet worker); do
   docker exec -i "$container" python - <<'PY'
 import os
 import signal
+import time
 from pathlib import Path
 
-for proc in Path("/proc").glob("[0-9]*"):
-    pid = int(proc.name)
+# Highest PID first: a job's process goes before its RQ parent, which would otherwise take it
+# down. The pause keeps the two stacks apart in the log.
+pids = sorted((int(p.name) for p in Path("/proc").glob("[0-9]*")), reverse=True)
+for pid in pids:
     if pid in (1, os.getpid()):
         continue
     try:
-        if b"python" in (proc / "cmdline").read_bytes():
+        if b"python" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            print("aborting", pid, flush=True)
             os.kill(pid, signal.SIGABRT)
+            time.sleep(2)
     except OSError:
         pass
 PY

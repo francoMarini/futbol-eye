@@ -28,7 +28,8 @@ CLIP_FRAMES = 75
 CLIP_FPS = 25.0
 CLIP_SIZE = (1280, 720)
 # About 17 outfield players are in view for the whole clip. Ten tracks seen for at least 1 s
-# (see compose.yml) leaves room for misses, yet a broken detector or tracker cannot reach it.
+# (see compose.yml) leaves room for misses. It is a floor against gross failures only: a tracker
+# that splits players into several long tracks could still reach it.
 MIN_PLAYER_TRACKS = 10
 
 POLL_S = 1.0
