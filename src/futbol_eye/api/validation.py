@@ -9,6 +9,8 @@ from futbol_eye.domain.types import VideoInfo
 from futbol_eye.io.video import InvalidVideoError, probe
 
 BYTES_PER_MIB = 1024 * 1024
+# Fixed on purpose: the decoder's own message names the server-side upload path.
+INVALID_VIDEO_DETAIL = "The file could not be read as a video."
 
 
 class InputRejected(Exception):  # noqa: N818
@@ -62,7 +64,7 @@ def validate_video(path: Path, content_type: str, size_bytes: int, cfg: ApiConfi
     try:
         info = probe(path)
     except InvalidVideoError as exc:
-        raise InvalidVideo(f"The file could not be read as a video: {exc}") from exc
+        raise InvalidVideo(INVALID_VIDEO_DETAIL) from exc
     if info.duration_s > cfg.max_clip_s:
         raise ClipTooLong(
             f"The clip lasts {info.duration_s:.1f} s; the limit is {cfg.max_clip_s} s."

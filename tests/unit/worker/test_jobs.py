@@ -11,6 +11,7 @@ from rq import Queue
 from rq.exceptions import InvalidJobOperation
 from rq.job import Job
 from rq.job import JobStatus as RqStatus
+from rq.results import Result
 
 from futbol_eye.config import QueueConfig, Settings, StorageConfig
 from futbol_eye.domain.artifacts import ArtifactName
@@ -379,3 +380,40 @@ def test_preload_components_builds_once_and_run_analysis_reuses_them(
     jobs.preload_components()
     jobs.preload_components()
     assert runtime_calls == {"load": 1, "build": 1}
+
+
+def test_error_fallback_from_rq_result_hides_storage_paths(
+    redis: FakeRedis, store: LocalArtifactStore, settings: Settings
+) -> None:
+    """Failures that bypass run_analysis (e.g. a timeout) only leave RQ's `exc_string`."""
+    service = _service(redis, store, is_async=True)
+    service.submit(JOB)
+    job = Job.fetch(JOB, connection=redis)
+    upload = store.job_dir(JOB) / "upload"
+    trace = (
+        "Traceback (most recent call last):\n"
+        f'  File "{store.job_dir(JOB)}/x.py", line 1\n'
+        f"OSError: cannot read {upload} under {settings.storage.root}\n"
+    )
+    Result.create_failure(job, QueueConfig().job_ttl_s, exc_string=trace)
+    job.set_status(RqStatus.FAILED)
+    view = service.get(JOB)
+    assert view is not None
+    assert view.error == "OSError: cannot read upload under storage"
+    assert str(settings.storage.root) not in view.error
+
+
+def test_error_from_job_meta_hides_storage_paths(
+    redis: FakeRedis, store: LocalArtifactStore, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(video: Path, out_dir: Path, *args: object, **kwargs: object) -> None:
+        raise OSError(f"cannot write {out_dir / ArtifactName.STATS.value} from {video}")
+
+    monkeypatch.setattr(jobs, "analyze_clip", unreadable)
+    _upload(store)
+    service = _service(redis, store, is_async=False)
+    service.submit(JOB)
+    view = service.get(JOB)
+    assert view is not None
+    assert view.error == f"OSError: cannot write job/{ArtifactName.STATS.value} from upload"
+    assert str(settings.storage.root) not in view.error

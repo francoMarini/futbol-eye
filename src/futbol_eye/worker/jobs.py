@@ -11,6 +11,7 @@ import contextlib
 import shutil
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 import structlog
 from redis import Redis
@@ -34,6 +35,9 @@ _ERROR_KEY = "error"
 _DONE = 1.0
 _GENERIC_ERROR = "job failed"
 _MAX_ERROR_CHARS = 300
+# Client-facing names that replace server paths in job errors.
+_JOB_DIR_ALIAS = "job"
+_STORAGE_ALIAS = "storage"
 
 
 class JobStatus(StrEnum):
@@ -74,13 +78,30 @@ def _map_status(status: RqStatus) -> JobStatus:
         raise ValueError(f"unexpected RQ status {status.value!r}") from None
 
 
-def _error_message(job: Job) -> str:
-    """Short and safe: `Type: first line`, never a traceback."""
+def _redact(text: str, job_dir: Path) -> str:
+    """Replace the upload path, the job directory and the storage root with neutral names.
+
+    Both the configured and the resolved form of each path are replaced, longest first, so
+    client-facing errors never reveal where the service keeps its files.
+    """
+    aliases = (
+        (job_dir / UPLOAD_NAME, UPLOAD_NAME),
+        (job_dir, _JOB_DIR_ALIAS),
+        (job_dir.parent, _STORAGE_ALIAS),
+    )
+    for path, alias in aliases:
+        for form in sorted({str(path.resolve()), str(path)}, key=len, reverse=True):
+            text = text.replace(form, alias)
+    return text
+
+
+def _error_message(job: Job, job_dir: Path) -> str:
+    """Short and safe: `Type: first line`, never a traceback nor a server path."""
     message = job.meta.get(_ERROR_KEY)
     if isinstance(message, str) and message:
-        return message
+        return _redact(message, job_dir)
     result = job.latest_result()  # failures that bypass run_analysis, e.g. a timeout
-    trace = (result.exc_string or "") if result is not None else ""
+    trace = _redact((result.exc_string or "") if result is not None else "", job_dir)
     lines = [line for line in trace.strip().splitlines() if line.strip()]
     return lines[-1][:_MAX_ERROR_CHARS] if lines else _GENERIC_ERROR
 
@@ -130,7 +151,9 @@ class JobService:
         artifacts: tuple[ArtifactName, ...] = ()
         if status is JobStatus.SUCCEEDED:
             artifacts = tuple(n for n in ArtifactName if self._store.artifact(job_id, n))
-        error = _error_message(job) if status is JobStatus.FAILED else None
+        error = (
+            _error_message(job, self._store.job_dir(job_id)) if status is JobStatus.FAILED else None
+        )
         return JobView(job_id, status, progress, error, artifacts)
 
     def cancel_or_delete(self, job_id: str) -> bool:
@@ -216,8 +239,9 @@ def _remove_outputs(store: ArtifactStore, job_id: str) -> None:
             entry.unlink(missing_ok=True)
 
 
-def _short_error(exc: BaseException) -> str:
-    first = (str(exc).splitlines() or [""])[0]
+def _short_error(exc: BaseException, job_dir: Path) -> str:
+    """`Type: first line` of `exc` with server paths redacted (before truncation)."""
+    first = (_redact(str(exc), job_dir).splitlines() or [""])[0]
     return f"{type(exc).__name__}: {first}"[:_MAX_ERROR_CHARS]
 
 
@@ -243,9 +267,9 @@ def run_analysis(job_id: str) -> None:
         )
         writer(_DONE)
     except Exception as exc:
-        _log.error("job_failed", job_id=job_id, error=_short_error(exc))
+        _log.error("job_failed", job_id=job_id, error=str(exc))  # server-side: paths kept
         _remove_outputs(store, job_id)
         if job is not None:
-            job.meta[_ERROR_KEY] = _short_error(exc)
+            job.meta[_ERROR_KEY] = _short_error(exc, store.job_dir(job_id))
             job.save_meta()  # type: ignore[no-untyped-call]
         raise

@@ -79,6 +79,22 @@ def test_failed_job_reports_error(
     assert body["artifacts"] == {}
 
 
+def test_failed_job_error_hides_storage_paths(
+    env: Env, video_bytes: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(video: Path, *args: object, **kwargs: object) -> None:
+        raise ValueError(f"cannot open video: {video} (in {video.parent})")
+
+    monkeypatch.setattr(jobs, "analyze_clip", unreadable)
+    job_id = _post(env, video_bytes).json()["job_id"]
+    body = env.client.get(f"/v1/jobs/{job_id}").json()
+    assert body["status"] == "failed"
+    root = env.settings.storage.root
+    assert str(root) not in body["error"]
+    assert str(root.resolve()) not in body["error"]
+    assert body["error"] == "ValueError: cannot open video: upload (in job)"
+
+
 def test_get_unknown_job_404_problem_json(env: Env) -> None:
     body = _assert_problem(env.client.get(f"/v1/jobs/{UNKNOWN}"), 404)
     assert body["detail"] == "Job not found."
@@ -137,6 +153,15 @@ def test_post_multipart_without_boundary_422(env: Env) -> None:
 def test_post_not_a_video_422_and_cleaned(env: Env) -> None:
     _assert_problem(_post(env, b"definitely not a video"), 422)
     assert not list(env.settings.storage.root.iterdir())
+
+
+def test_post_not_a_video_detail_hides_storage_path(env: Env) -> None:
+    body = _assert_problem(_post(env, b"definitely not a video"), 422)
+    assert body["title"] == "Invalid video"
+    root = env.settings.storage.root
+    assert str(root) not in str(body)
+    assert str(root.resolve()) not in str(body)
+    assert body["detail"] == "The file could not be read as a video."
 
 
 def test_post_too_large_413(make_env: EnvFactory) -> None:
