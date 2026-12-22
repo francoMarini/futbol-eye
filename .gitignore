@@ -25,6 +25,7 @@ coverage.xml
 !.env.example
 # Generated outputs
 *.mp4
+!tests/fixtures/e2e_clip.mp4
 # Agent tooling
 .claude/
 .superpowers/

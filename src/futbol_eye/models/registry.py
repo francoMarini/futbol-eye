@@ -10,6 +10,10 @@ from futbol_eye.config import DetectorSource, ModelsConfig
 _SHA_RE = re.compile(r"[0-9a-f]{40}")
 
 
+class WeightsDownloadError(RuntimeError):
+    """The Hub refused a download or could not be reached; the message is one line."""
+
+
 class Downloader(Protocol):
     """Fetch one file of a Hub repo at a revision and return its local path."""
 

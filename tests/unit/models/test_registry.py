@@ -37,7 +37,7 @@ def test_hub_source_downloads_pinned_revisions(tmp_path: Path) -> None:
 
 def test_unset_pitch_revision_gives_degraded_mode(tmp_path: Path) -> None:
     dl = FakeDownloader()
-    resolved = resolve_models(_cfg(tmp_path, detector_revision=DET_SHA), dl)
+    resolved = resolve_models(_cfg(tmp_path, detector_revision=DET_SHA, pitch_revision=None), dl)
     assert resolved.pitch is None
     assert len(dl.calls) == 1
 
@@ -70,4 +70,4 @@ def test_rejects_bad_pitch_revision(tmp_path: Path) -> None:
 
 def test_hub_source_requires_detector_revision(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="FUTBOL_EYE_MODELS__DETECTOR_REVISION"):
-        resolve_models(_cfg(tmp_path), FakeDownloader())
+        resolve_models(_cfg(tmp_path, detector_revision=None), FakeDownloader())

@@ -4,7 +4,6 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-import rq
 import uvicorn
 import yaml
 from fakeredis import FakeRedis
@@ -13,7 +12,10 @@ from typer.testing import CliRunner
 from futbol_eye import __version__, components
 from futbol_eye.cli import app
 from futbol_eye.config import Settings, StorageConfig
+from futbol_eye.domain.types import VideoInfo
+from futbol_eye.io.frame_rate import FfprobeMissingError, VariableFrameRateError
 from futbol_eye.io.video import InvalidVideoError
+from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pipeline import ClipResult
 from futbol_eye.training.metrics import (
     ClassMetrics,
@@ -22,7 +24,7 @@ from futbol_eye.training.metrics import (
     build_detection_metrics,
     write_metrics_json,
 )
-from futbol_eye.worker import jobs, store
+from futbol_eye.worker import rq_worker, store
 
 
 def test_version_command_prints_version() -> None:
@@ -458,6 +460,9 @@ def test_train_relative_runs_root_reaches_adapter_absolute(
 # --- analyze ---------------------------------------------------------------------------
 
 
+CHECK_FRAME_RATE = "futbol_eye.io.frame_rate.check_constant_frame_rate"
+
+
 def _patch_pipeline(
     monkeypatch: pytest.MonkeyPatch, analyze: Any, build_error: Exception | None = None
 ) -> list[Any]:
@@ -470,7 +475,8 @@ def _patch_pipeline(
             raise build_error
         return "components"
 
-    monkeypatch.setattr("futbol_eye.io.video.probe", lambda _path: None)
+    monkeypatch.setattr("futbol_eye.io.video.probe", lambda _path: VideoInfo(25.0, 64, 48, 10))
+    monkeypatch.setattr(CHECK_FRAME_RATE, lambda *_: None)
     monkeypatch.setattr(components, "build_components", fake_build)
     monkeypatch.setattr("futbol_eye.pipeline.analyze_clip", analyze)
     return built
@@ -548,6 +554,31 @@ def test_analyze_unreadable_video_exits_2_before_building(
     result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
     assert result.exit_code == 2
     assert "error: cannot open" in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        VariableFrameRateError("The video has a variable frame rate."),
+        FfprobeMissingError("ffprobe was not found on PATH"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+def test_analyze_failed_frame_rate_check_exits_2_before_building(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    built = _patch_pipeline(monkeypatch, _never_called)
+
+    def fail(*_: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(CHECK_FRAME_RATE, fail)
+    out = tmp_path / "o"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert f"error: {error}" in result.output
+    assert built == []
     assert not out.exists()
 
 
@@ -651,7 +682,11 @@ def _patch_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _WorkerCal
         "purge_older_than",
         lambda self, seconds, now: calls.events.append(f"purge:{seconds}") or 0,
     )
-    monkeypatch.setattr(jobs, "preload_components", lambda: calls.events.append("preload"))
+    monkeypatch.setattr(
+        components,
+        "download_weights",
+        lambda received: calls.events.append("download") if received is settings else None,
+    )
 
     class FakeWorker:
         def __init__(self, queues: Any, connection: Any) -> None:
@@ -663,7 +698,7 @@ def _patch_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _WorkerCal
             calls.work_level = logging_level
             return True
 
-    monkeypatch.setattr(rq, "Worker", FakeWorker)
+    monkeypatch.setattr(rq_worker, "JobWorker", FakeWorker)
     return calls
 
 
@@ -675,7 +710,7 @@ def test_worker_command_purges_and_starts(
     assert result.exit_code == 0, result.output
     assert log_levels == ["WARNING"]
     assert calls.work_level == "WARNING"
-    assert calls.events == ["purge:86400", "preload", "worker", "work"]
+    assert calls.events == ["purge:86400", "download", "worker", "work"]
     assert [q.name for q in calls.queues] == ["analysis"]
 
 
@@ -684,13 +719,44 @@ def test_worker_command_exits_2_without_ml_extra(
 ) -> None:
     calls = _patch_worker(monkeypatch, tmp_path)
 
-    def missing() -> None:
+    def missing(_: Settings) -> None:
         raise ModuleNotFoundError("No module named 'ultralytics'")
 
-    monkeypatch.setattr(jobs, "preload_components", missing)
+    monkeypatch.setattr(components, "download_weights", missing)
     result = CliRunner().invoke(app, ["worker"])
     assert result.exit_code == 2
     assert "ml extra" in result.output
+    assert "work" not in calls.events
+
+
+def test_worker_command_exits_2_on_an_unusable_revision(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+
+    def unpinned(_: Settings) -> None:
+        raise ValueError("detector revision must be a 40-character lowercase hex commit SHA")
+
+    monkeypatch.setattr(components, "download_weights", unpinned)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 2
+    assert "error: detector revision" in result.output
+    assert "work" not in calls.events
+
+
+def test_worker_command_exits_2_when_the_weights_cannot_be_downloaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+
+    def unreachable(_: Settings) -> None:
+        raise WeightsDownloadError("cannot download user/repo@abc: ConnectError: no route to host")
+
+    monkeypatch.setattr(components, "download_weights", unreachable)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 2
+    assert "error: cannot download user/repo@abc: ConnectError: no route to host" in result.output
+    assert "Traceback" not in result.output
     assert "work" not in calls.events
 
 
@@ -705,7 +771,7 @@ def test_worker_survives_a_failing_startup_purge(
     monkeypatch.setattr(store.LocalArtifactStore, "purge_older_than", broken)
     result = CliRunner().invoke(app, ["worker"])
     assert result.exit_code == 0, result.output
-    assert calls.events == ["preload", "worker", "work"]
+    assert calls.events == ["download", "worker", "work"]
 
 
 @pytest.mark.parametrize("command", ["api", "worker"])

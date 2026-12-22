@@ -1,0 +1,11 @@
+# Overrides for the e2e tests, on top of docker-compose.yml. `make e2e` combines the two.
+services:
+  worker:
+    environment:
+      # A track needs 3 s of visibility for a stats row by default: all of the 3 s fixture clip.
+      FUTBOL_EYE_PIPELINE__METRICS__SUMMARY_MIN_VISIBLE_S: "1.0"
+      # SIGABRT prints the Python stacks: tests/e2e/dump.sh uses it on a hung worker.
+      PYTHONFAULTHANDLER: "1"
+    volumes:
+      # A host directory in CI, so that actions/cache can keep it; else the named volume.
+      - ${MODELS_DIR:-models}:/models

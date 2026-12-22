@@ -7,12 +7,25 @@ updates:
     commit-message:
       prefix: "chore(deps)"
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers .github/workflows, but not the composite actions.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     commit-message:
       prefix: "ci"
   - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Python stays on the version of .python-version: a new minor is a deliberate change.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly

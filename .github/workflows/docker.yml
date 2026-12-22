@@ -1,0 +1,57 @@
+name: Docker
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  IMAGE: ghcr.io/francomarini/futbol-eye
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose config --quiet
+      - uses: ./.github/actions/build-image
+        with:
+          image: futbol-eye:ci
+          # Only main writes the cache; pull requests read it (see ci.yml).
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,ignore-error=true' || '' }}
+
+  # A separate job, so that pull request builds never hold a token that can write packages.
+  # It builds the image again, normally from the cache the docker job just wrote. A layer missing
+  # from the cache is rebuilt, so the smoke test runs again on the image that is pushed.
+  publish:
+    needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/build-image
+        with:
+          image: futbol-eye:ci
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push edge and sha tags
+        run: |
+          for tag in edge "sha-${GITHUB_SHA::7}"; do
+            docker tag futbol-eye:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

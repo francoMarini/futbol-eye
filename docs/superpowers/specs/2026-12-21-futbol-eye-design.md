@@ -435,8 +435,8 @@ values below are initial defaults.
 | Workflow | Jobs | Notes |
 |---|---|---|
 | `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate) | Core deps only. A badge per job |
-| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge`) and on tags | Free disk first. CPU-only torch |
-| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Before our weights exist: COCO `yolo26n` with no pitch model, exercising degraded mode |
+| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
+| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector and pitch weights |
 | `render-demo.yml` (`workflow_dispatch`) | Download sources, cut segments, run the pipeline in the image, generate the GIF, upload to the Space | Uses the `HF_TOKEN` secret. Records the processing time per clip |
 | `release.yml` (tags) | Publish the versioned image | — |
 | Dependabot | uv, GitHub Actions, Docker, weekly | — |

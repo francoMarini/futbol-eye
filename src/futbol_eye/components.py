@@ -1,10 +1,12 @@
 """Build the model-backed pipeline components from the settings.
 
 The adapter modules import heavy libraries (``ml`` extra) at module top, so they are imported
-inside `build_components` only: importing this module needs core dependencies alone.
+inside the functions only: importing this module needs core dependencies alone.
 """
 
 from __future__ import annotations
+
+from importlib.util import find_spec
 
 from futbol_eye.config import ModelsConfig, Settings
 from futbol_eye.models.registry import ResolvedModels, resolve_models
@@ -14,6 +16,15 @@ from futbol_eye.tracking.protocols import Tracker
 
 _UNPINNED = "unpinned"
 _NO_PITCH_MODEL = "none (degraded mode)"
+# The modules of the `ml` extra that the adapters import.
+_ML_MODULES = ("huggingface_hub", "torch", "trackers", "transformers", "ultralytics", "umap")
+# What `SiglipEmbedder` loads: the repo also holds a tokenizer, which it does not use.
+_SIGLIP_FILES = (
+    "config.json",
+    "preprocessor_config.json",
+    "*.safetensors",
+    "*.safetensors.index.json",
+)
 
 
 def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
@@ -25,6 +36,23 @@ def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
     pitch = _NO_PITCH_MODEL if resolved.pitch is None else f"{cfg.pitch_repo}@{cfg.pitch_revision}"
     siglip = f"{cfg.siglip_repo}@{cfg.siglip_revision or _UNPINNED}"
     return {"detector": detector, "pitch": pitch, "siglip": siglip}
+
+
+def download_weights(settings: Settings) -> None:
+    """Fetch the pinned weights into the cache, without loading any model.
+
+    For the worker, whose jobs load the models in their own process: a missing `ml` extra or a
+    bad revision fails here, at start-up, and no job waits for a download. The COCO fallback
+    detector is the exception: Ultralytics fetches that small file when it first loads it.
+    """
+    for module in _ML_MODULES:
+        if find_spec(module) is None:
+            raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+    from futbol_eye.models.hf_download import hub_download, hub_snapshot  # noqa: PLC0415
+
+    models = settings.models
+    resolve_models(models, hub_download)
+    hub_snapshot(models.siglip_repo, models.siglip_revision, _SIGLIP_FILES, models.cache_dir)
 
 
 def build_components(settings: Settings) -> PipelineComponents:

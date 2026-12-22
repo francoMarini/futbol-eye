@@ -47,6 +47,34 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   failed-job registry entry), kept until the TTL, and the job stays visible as `stopped` in
   RQ's own tools until then. The worker may also recreate the job directory with partial
   outputs before it is killed; the purge removes it after the TTL.
+- The worker is RQ's `SpawnWorker`: every job runs in a new Python process, which loads the models
+  itself. The worker process never loads them. At start-up it checks that the `ml` extra is
+  installed and downloads the pinned weights, so a bad setup fails at once and no job waits for a
+  download. The COCO fallback detector is the exception: Ultralytics fetches that small file when a
+  job first loads it.
+  - Cause: RQ's default `Worker` forks a process per job, and the first design loaded the models
+    before the fork to share them. The OpenMP runtimes behind torch and numba do not support that:
+    their thread pools do not survive a fork.
+  - Evidence, both from CI on 2026-12-22. In the first run the job process hung at progress 0, in
+    a tensor copy in the first Ultralytics predict. In the second, with torch limited to one thread
+    before the fork, detection and keypoints worked. Then numba, which UMAP uses, ended the process
+    at 69.9 % with `fork() called from a process already using GNU OpenMP, this is unsafe`.
+  - Cost: every job loads the models again. A new process took 7.5 s to do so from a warm cache on
+    the CI runner, against minutes for the analysis. In return an idle worker holds no models in
+    memory.
+  - Numba compiles UMAP's code on first use. With numba's default cache, inside the container, the
+    first job of each container spent 50 to 75 s before the analysis began, against 6 s for later
+    jobs (CI, 2026-12-22). `NUMBA_CACHE_DIR` is therefore on the models volume, which the workers
+    share: only the first job after an install or an update should compile.
+  - A job process inherits the environment but no Python state. It reads the settings again from
+    the same variables, and `JobWorker` sets up logging in it before the job runs.
+
+## Alternatives considered
+
+- Keep the fork and limit the threads of each library before it. This was tried for torch, and numba
+  failed next. Every new or updated dependency could bring the problem back.
+- RQ's `SimpleWorker` runs jobs in the worker process. There is no job process to kill, so stopping
+  a running job (`DELETE`) would not work.
 
 ## Consequences
 
@@ -54,3 +82,13 @@ Disk use is bounded by roughly the TTL times the submission rate. A client must 
 results within 24 h. With a shared volume the API and worker must run on the same host or on
 a network filesystem. The artifact names are defined once, in `domain/artifacts.py`
 (`ArtifactName`), which both the pipeline and the store use.
+
+## Known limitations
+
+- `SpawnWorker` passes the Redis connection settings to the job process in its command line. A
+  password in `FUTBOL_EYE_QUEUE__REDIS_URL` is therefore visible in `ps` and `docker top` while a job
+  runs, to anyone who can list processes in the container or on its host. The Redis of the compose
+  stack has no password and is not published. Check this before pointing the worker at a shared
+  Redis.
+- A model file that downloads but cannot be used, such as one with unexpected classes, fails the
+  first job and not the start of the worker.

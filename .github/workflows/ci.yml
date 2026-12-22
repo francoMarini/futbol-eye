@@ -12,6 +12,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Only main saves caches (save-cache below): pull requests read them. The repository has 10 GB for
+# all its caches, and the ones a pull request saves are of no use to other branches.
+# uv takes the Python version from .python-version.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -21,7 +24,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version-file: .python-version
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: uv sync --locked
       - run: make lint
 
@@ -33,7 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version-file: .python-version
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: uv sync --locked
       - run: make typecheck
 
@@ -45,9 +48,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version-file: .python-version
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: uv sync --locked
+      - run: uv run python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
       - run: make cov
         env:
           FUTBOL_EYE_REQUIRE_FFMPEG: "1"
@@ -74,6 +78,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: uv sync --locked

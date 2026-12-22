@@ -1,38 +1,33 @@
-import os
 from pathlib import Path
 
 import cv2
 import pytest
 
-from futbol_eye.config import ModelsConfig, PitchConfig, Settings
+from futbol_eye.config import PitchConfig, Settings
 from futbol_eye.pitch.model import NUM_KEYPOINTS
 
 pytestmark = pytest.mark.integration
 
 pytest.importorskip("ultralytics")
-hf_hub = pytest.importorskip("huggingface_hub")
+pytest.importorskip("huggingface_hub")
+from futbol_eye.models.hf_download import hub_download  # noqa: E402
 from futbol_eye.pitch.ultralytics_keypoints import UltralyticsKeypointDetector  # noqa: E402
 
 FRAMES = Path(__file__).parents[1] / "fixtures" / "frames"
 # A COCO person pose model (17 keypoints), auto-downloaded by Ultralytics.
-COCO_POSE_WEIGHTS = Path("yolo26n-pose.pt")
+COCO_POSE_FILE = "yolo26n-pose.pt"
 FRAME_NAMES = ["frame_1.jpg", "frame_2.jpg", "frame_3.jpg"]
 
 
-@pytest.mark.skipif(
-    not os.environ.get("FUTBOL_EYE_MODELS__PITCH_REVISION"),
-    reason="FUTBOL_EYE_MODELS__PITCH_REVISION not set: no published pitch weights",
-)
 def test_keypoints_on_fixture_frames() -> None:
-    models: ModelsConfig = Settings().models
+    models = Settings().models
     pitch = PitchConfig()
-    weights = hf_hub.hf_hub_download(
-        repo_id=models.pitch_repo,
-        filename=models.pitch_file,
-        revision=models.pitch_revision,
+    assert models.pitch_revision is not None
+    weights = hub_download(
+        models.pitch_repo, models.pitch_file, models.pitch_revision, models.cache_dir
     )
     detector = UltralyticsKeypointDetector(
-        Path(weights),
+        weights,
         imgsz=pitch.keypoint_imgsz,
         conf=pitch.keypoint_conf,
         box_conf=pitch.keypoint_box_conf,
@@ -52,7 +47,7 @@ def test_rejects_pose_model_with_other_keypoint_count() -> None:
     pitch = PitchConfig()
     with pytest.raises(ValueError, match=f"expected {NUM_KEYPOINTS} keypoints"):
         UltralyticsKeypointDetector(
-            COCO_POSE_WEIGHTS,
+            Settings().models.cache_dir / COCO_POSE_FILE,
             imgsz=pitch.keypoint_imgsz,
             conf=pitch.keypoint_conf,
             box_conf=pitch.keypoint_box_conf,

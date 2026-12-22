@@ -271,19 +271,25 @@ class PipelineConfig(_Frozen):
 
 class ModelsConfig(_Frozen):
     detector_repo: str = Field(
-        default="futbol-eye/detector",
+        default="FrankImLate/detector",
         description="HF repo of the detector.",
     )
-    detector_revision: str | None = Field(default=None, description="Pinned detector revision.")
+    detector_revision: str | None = Field(
+        default="5cb0be02ff10c0b329d35c3b583504312b74b4e4",
+        description="Pinned detector commit SHA.",
+    )
     detector_file: str = Field(
         default="best.pt",
         description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
     pitch_repo: str = Field(
-        default="futbol-eye/pitch-keypoints",
+        default="FrankImLate/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
-    pitch_revision: str | None = Field(default=None, description="Pinned pitch model revision.")
+    pitch_revision: str | None = Field(
+        default="1ab9640e618770538f27174b41344b211bb2ee50",
+        description="Pinned pitch model commit SHA.",
+    )
     pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(
         default="google/siglip-base-patch16-224",
@@ -306,6 +312,25 @@ class ModelsConfig(_Frozen):
     detector_source: DetectorSource = Field(
         default="hub",
         description="Where detector weights come from: published hub or COCO fallback.",
+    )
+
+
+class VideoConfig(_Frozen):
+    max_timestamp_drift_frames: float = Field(
+        default=1.5,
+        gt=1,
+        le=10,
+        description=(
+            "Largest distance of a frame from its place at a constant frame rate, in frame "
+            "periods. Above 1, so that one dropped frame passes; the rest absorbs timestamps "
+            "rounded to the millisecond."
+        ),
+    )
+    ffprobe_timeout_s: float = Field(
+        default=30.0,
+        gt=0,
+        le=300,
+        description="Time limit for ffprobe to read the frame timestamps of a clip, s.",
     )
 
 
@@ -370,6 +395,7 @@ class Settings(BaseSettings):
 
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    video: VideoConfig = Field(default_factory=VideoConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
     queue: QueueConfig = Field(default_factory=QueueConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)

@@ -1,0 +1,13 @@
+# Allow-list: only what the image needs reaches the build context, so secrets (.env), local
+# virtual environments and caches can never be copied by accident.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!LICENSE
+!src
+!tests
+**/__pycache__
+**/*.pyc
+**/.DS_Store
