@@ -49,6 +49,9 @@ pipeline:
     kit_grey_max_saturation: 45
     # HSV value above which a shirt without a hue is white, not black (0-255).
     kit_white_min_value: 110
+    # Smallest share of a player track's boxes with a colour in one team's kit for the track to
+    # belong to that team, whatever the clustering says. Tuned on six broadcast clips.
+    team_kit_min_share: 0.5
     # Smallest share of a player track's boxes with a colour in one that is neither team's kit
     # for the track to be taken for a referee. Tuned on six broadcast clips.
     referee_kit_min_share: 0.5

@@ -1,4 +1,4 @@
-"""The majority role of a track, and the referees that the detector mostly reads as players."""
+"""The majority role of a track, and what its shirt colour says about its role and team."""
 
 from collections import Counter
 
@@ -6,7 +6,7 @@ import pytest
 
 from futbol_eye.config import TeamsConfig
 from futbol_eye.domain.types import KitColor, Role
-from futbol_eye.teams.roles import find_referees, track_roles
+from futbol_eye.teams.roles import find_referees, teams_from_kits, track_roles
 
 CFG = TeamsConfig()
 FPS = 25.0
@@ -96,15 +96,10 @@ def test_recovered_referee_does_not_recover_others() -> None:
     assert find_referees(votes, {1: Counter([RED]), 2: Counter([RED])}, KITS, FPS, CFG) == {1}
 
 
-@pytest.mark.parametrize(
-    "kits",
-    [
-        {0: KitColor.BLUE, 1: KitColor.BLUE},
-        {0: KitColor.BLUE},
-        {1: KitColor.BLUE},
-        {},
-    ],
-)
+UNUSABLE_KITS = [{0: BLUE, 1: BLUE}, {0: BLUE}, {1: BLUE}, {}]
+
+
+@pytest.mark.parametrize("kits", UNUSABLE_KITS)
 def test_team_kits_that_are_equal_or_unknown_change_nothing(kits: dict[int, KitColor]) -> None:
     assert _find([RED] * 5, {P: 60, R: 40}, referee=([RED] * 5, 100), kits=kits) == set()
 
@@ -143,3 +138,33 @@ def test_clip_without_any_referee_changes_nothing() -> None:
     votes = {1: Counter({P: 100}), 2: Counter({P: 100}), 3: Counter({G: 100})}
     colors = {1: Counter([BLUE]), 2: Counter([RED])}
     assert find_referees(votes, colors, KITS, FPS, CFG) == set()
+
+
+@pytest.mark.parametrize(
+    ("colors", "team"),
+    [
+        ({BLUE: 9, YELLOW: 1}, 0),
+        ({BLUE: 2, YELLOW: 1, WHITE: 1}, 0),  # exactly half
+        ({BLUE: 49, YELLOW: 26, WHITE: 25}, 1),  # most voted, but less than half
+        ({BLUE: 5, YELLOW: 5}, 1),  # two people in one track
+        ({BLUE: 5, WHITE: 5}, 1),
+        ({WHITE: 10}, 1),  # neither team's kit
+        ({YELLOW: 10}, 1),
+        ({}, 1),
+    ],
+)
+def test_clear_shirt_colour_decides_the_team(colors: dict[KitColor, int], team: int) -> None:
+    clustered = {TRACK: 1, 7: 0}
+    assert teams_from_kits(clustered, {TRACK: Counter(colors)}, KITS, CFG) == {TRACK: team, 7: 0}
+    assert clustered == {TRACK: 1, 7: 0}
+
+
+def test_shirt_colour_gives_no_team_to_a_track_that_was_not_clustered() -> None:
+    assert teams_from_kits({}, {TRACK: Counter([BLUE])}, KITS, CFG) == {}
+
+
+@pytest.mark.parametrize("kits", UNUSABLE_KITS)
+def test_team_kits_that_are_equal_or_unknown_move_no_track(kits: dict[int, KitColor]) -> None:
+    clustered = {1: 0, 2: 1}
+    colors = {1: Counter([BLUE]), 2: Counter([BLUE])}
+    assert teams_from_kits(clustered, colors, kits, CFG) == clustered

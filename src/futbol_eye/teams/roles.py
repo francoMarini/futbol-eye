@@ -1,4 +1,4 @@
-"""The role of each track, and referees that the detector mostly reads as players."""
+"""The role of each track, and what its shirt colour says about its role and its team."""
 
 from collections import Counter
 from collections.abc import Mapping
@@ -27,6 +27,34 @@ def _main_kit(count: Counter[KitColor]) -> tuple[KitColor, float] | None:
     return kit, votes / count.total()
 
 
+def _teams_by_kit(team_kits: Mapping[int, KitColor], cfg: TeamsConfig) -> dict[KitColor, int]:
+    """The team of each kit; empty when a team's kit colour is unknown or teams share one."""
+    by_kit = {kit: team for team, kit in team_kits.items()}
+    return by_kit if len(by_kit) >= cfg.n_teams else {}
+
+
+def teams_from_kits(
+    teams: Mapping[int, int],
+    colors_by_track: Mapping[int, Counter[KitColor]],
+    team_kits: Mapping[int, KitColor],
+    cfg: TeamsConfig,
+) -> dict[int, int]:
+    """`teams`, where a track that clearly wears one team's kit belongs to that team.
+
+    `colors_by_track` counts the boxes of each track by shirt colour (boxes without a colour are
+    left out). A track moves when its most common colour is a team's kit and covers at least
+    `team_kit_min_share` of those boxes; a tie counts as no colour. Every other track keeps its
+    team, and all do when a team's kit colour is unknown or teams share one.
+    """
+    by_kit = _teams_by_kit(team_kits, cfg)
+    out = dict(teams)
+    for tid in teams:
+        kit = _main_kit(colors_by_track.get(tid, Counter()))
+        if kit is not None and kit[0] in by_kit and kit[1] >= cfg.team_kit_min_share:
+            out[tid] = by_kit[kit[0]]
+    return out
+
+
 def find_referees(
     votes: Mapping[int, Counter[Role]],
     colors_by_track: Mapping[int, Counter[KitColor]],
@@ -45,8 +73,8 @@ def find_referees(
     Empty when a team's kit colour is unknown or teams share one: no shirt is then known to be
     odd. A heuristic: a goalkeeper read as a player, in the referees' colour, is taken for one.
     """
-    kits = set(team_kits.values())
-    if len(kits) < cfg.n_teams:
+    kits = _teams_by_kit(team_kits, cfg)
+    if not kits:
         return set()
     roles = track_roles(votes)
     main = {tid: _main_kit(colors_by_track.get(tid, Counter())) for tid in votes}

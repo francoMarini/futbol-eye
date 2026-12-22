@@ -26,7 +26,7 @@ from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
 from futbol_eye.teams.goalkeepers import assign_goalkeepers
 from futbol_eye.teams.kit_color import team_kit_colors
-from futbol_eye.teams.roles import find_referees, track_roles
+from futbol_eye.teams.roles import find_referees, teams_from_kits, track_roles
 
 _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 
@@ -176,13 +176,15 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     referees. That happens after the clustering and the kit vote, which it does not change, and
     before the goalkeepers' teams: like any referee, they count for no team there.
 
-    Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
-    players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
-    lacks a reliable pitch position. When no player has a team (no players, no usable crops, or
-    all recovered as referees), goalkeepers get team 0, like every track of a degenerate
-    clustering.
-    The teams' kit colours come from the players' crops alone; a team without a usable crop has
-    none. `find_referees` looks at the shirt colour of every box instead, read in pass 1.
+    Players are clustered from torso crops of sampled frames. Then `teams_from_kits` moves those
+    who clearly wear the other team's kit, before the goalkeepers' teams, which depend on where
+    each team's players are. Goalkeepers take the team whose players' pitch centroid is nearest,
+    or image centroid when any goalkeeper or every player lacks a reliable pitch position. When no
+    player has a team (no players, no usable crops, or all recovered as referees), goalkeepers get
+    team 0, like every track of a degenerate clustering.
+    The teams' kit colours come from the clustering and the players' crops alone; a team without a
+    usable crop has none. `teams_from_kits` and `find_referees` look at the shirt colour of every
+    box instead, read in pass 1.
     """
     votes = role_votes(scan)
     roles = track_roles(votes)
@@ -198,7 +200,9 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     )
     teams = clusterer.fit_predict_tracks(crops)
     kits = team_kit_colors(crops, teams, cfg.teams)
-    recovered = find_referees(votes, kit_votes(scan), kits, fps, cfg.teams)
+    colors = kit_votes(scan)
+    teams = teams_from_kits(teams, colors, kits, cfg.teams)
+    recovered = find_referees(votes, colors, kits, fps, cfg.teams)
     teams = {tid: team for tid, team in teams.items() if tid not in recovered}
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
     if keepers and not teams:

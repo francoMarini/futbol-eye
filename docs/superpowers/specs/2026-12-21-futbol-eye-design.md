@@ -284,6 +284,13 @@ values below are initial defaults.
 - **Fitting:**
   - The model is fitted per clip on crops sampled from tracks (about 5 crops per track).
   - It then predicts per crop, and a **majority vote per track** gives each track a team.
+- **Clear shirt colour:** the clustering can give a track another team on another machine, even with
+  the same seed. After the kit colours are voted (see below), a player track whose most common
+  shirt colour is one team's kit, in at least half of its boxes with a colour, takes that team.
+  - The other tracks keep the team of the clustering, and so can still change between machines.
+  - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
+    between colours counts as no colour.
+  - It comes before the recovered referees and the goalkeepers.
 - **Goalkeepers:** assigned to the team whose players' pitch centroid is nearest. This falls
   back to image-space centroids when the homography is unavailable.
 - **Roles:** a track takes the majority of the detector's per-frame roles. Referee tracks are not

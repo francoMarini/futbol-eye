@@ -458,6 +458,44 @@ def test_every_frame_of_a_track_counts_for_its_kit_colour(tmp_path: Path) -> Non
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
+@pytest.mark.parametrize("pitch", [True, False])
+def test_player_clustered_with_the_other_team_takes_the_team_of_his_shirt(
+    tmp_path: Path, pitch: bool
+) -> None:
+    # Player 1 has the ball. He is red in all but the five frames whose crops are clustered.
+    # The goalkeeper is nearest to the red players only if player 1 is one of them.
+    people = (
+        Person(1, Role.PLAYER, RED, 20, 50, vx=0.0),
+        Person(2, Role.PLAYER, RED, 80, 20, vx=0.0),
+        Person(3, Role.PLAYER, BLUE, 100, 50, vx=0.0),
+        Person(4, Role.PLAYER, BLUE, 110, 20, vx=0.0),
+        Person(5, Role.GOALKEEPER, YELLOW, 50, 35, vx=0.0),
+    )
+    sampled = {0, 7, 14, 21, 29}
+
+    def ball(_: int) -> tuple[float, float]:
+        return 25.0, 68.0
+
+    clip = _write_clip(
+        tmp_path / "clustered.avi",
+        people=people,
+        ball=ball,
+        repaint=lambda i, p: BLUE if p.track_id == 1 and i in sampled else p.color,
+    )
+    components = _components(people=people, ball=ball)
+    if not pitch:
+        components = replace(components, keypoints=None)
+    stats = _stats(_run(tmp_path, components, clip=clip))
+
+    teams = {t.track_id: t.team for t in stats.tracks}
+    assert teams[1] == teams[2] == teams[5] != teams[3] == teams[4]
+    assert stats.possession == {teams[2]: 1.0}
+    kits = RenderConfig().kit_colors_bgr
+    assert stats.team_colors[teams[2]] == bgr_to_hex(kits.red)
+    assert stats.team_colors[teams[3]] == bgr_to_hex(kits.blue)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
 def test_referee_id_that_moves_to_a_player_is_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
