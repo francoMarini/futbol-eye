@@ -33,6 +33,8 @@ class Analysis:
 
     `speeds[i]` maps track id to the shown speed (km/h) in frame i; hidden speeds are absent.
     `possession[i]` is the team in possession in frame i, None before anyone had the ball.
+    `ball_owners[i]` is the track id of the player who has the ball in frame i, None when nobody
+    is near it.
     """
 
     roles: dict[int, Role]
@@ -41,6 +43,7 @@ class Analysis:
     speeds: list[dict[int, float]]
     ball: BallTrack
     possession: list[int | None]
+    ball_owners: list[int | None]
     stats: ClipStats
 
 
@@ -192,9 +195,11 @@ def _possession(
     teams: Mapping[int, int],
     roles: Mapping[int, Role],
     cfg: PipelineConfig,
-) -> list[int | None]:
+) -> tuple[list[int | None], list[int | None]]:
+    """The team in possession and the track id of the ball's owner, one entry per frame."""
     tracker = PossessionTracker(cfg.metrics)
-    out: list[int | None] = []
+    in_possession: list[int | None] = []
+    owners: list[int | None] = []
     for i, rec in enumerate(scan.records):
         feet = bottom_center(rec.tracks.xyxy)
         players = [
@@ -210,8 +215,9 @@ def _possession(
             and roles.get(int(tid)) in _TEAM_ROLES
             and rec.tracks.xyxy[k, 3] > rec.tracks.xyxy[k, 1]
         ]
-        out.append(tracker.update(ball.pitch_xy[i], ball.image_xy[i], players))
-    return out
+        in_possession.append(tracker.update(ball.pitch_xy[i], ball.image_xy[i], players))
+        owners.append(tracker.owner_id)
+    return in_possession, owners
 
 
 def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
@@ -231,7 +237,7 @@ def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
         for frame, v in zip(s.frames, speeds_kmh(s, fps, cfg.metrics), strict=True):
             if math.isfinite(v):
                 speeds[int(frame)][tid] = float(v)
-    possession = _possession(scan, ball, teams, roles, cfg)
+    possession, ball_owners = _possession(scan, ball, teams, roles, cfg)
     stats = build_clip_stats(series, teams, roles, possession, fps, cfg.metrics)
     return Analysis(
         roles=roles,
@@ -240,5 +246,6 @@ def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
         speeds=speeds,
         ball=ball,
         possession=possession,
+        ball_owners=ball_owners,
         stats=stats,
     )

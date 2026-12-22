@@ -278,8 +278,8 @@ values below are initial defaults.
 - **Outliers:** jumps implying a ball speed above the configured maximum are rejected.
 - **Gaps:** gaps of up to ~1 s are interpolated linearly in image space and in pitch space when
   available. Longer gaps stay empty.
-- **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the trail
-  draws them fainter.
+- **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the
+  ball marker is dimmer on them.
 
 ### 7.5 Pitch localisation (experimental)
 
@@ -327,7 +327,8 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
 - **Possession:**
   - The nearest player within 1.5 m of the ball on the pitch gets it. Without a homography,
     a pixel threshold scaled by box height is used instead.
-  - If no player is near, the last team keeps possession.
+  - If no player is near, the last team keeps possession, but no player owns the ball in that
+    frame.
   - Team percentages are computed over frames with assigned possession.
 - **Per-track statistics (owner decision):**
   - Summary rows are **per track, not per real player**. There is no re-identification or
@@ -343,7 +344,7 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
 
 | Artifact | Content |
 |---|---|
-| `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), ball trail with interpolated points fainter, and a possession bar |
+| `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), a triangle above the ball (dimmer where interpolated), a ring on the ground under the player who has the ball in that frame (none during a pass), and a possession bar |
 | `radar.json` | Only with the pitch model. Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. Schema versioned and validated with pydantic |
 | `stats.json` | Per player: team, visible time, and distance and max speed (null without the pitch model). Per team: possession %. Clip metadata, pipeline and model revisions |
 | `heatmap.png` | Only with the pitch model. Per-team heatmaps on a pitch drawing |

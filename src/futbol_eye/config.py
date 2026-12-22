@@ -243,7 +243,9 @@ class RenderConfig(_Frozen):
         description="BGR colour of referees.",
     )
     ball_color_bgr: BgrColor = Field(default=(255, 255, 255), description="BGR colour of the ball.")
-    trail_length_s: PositiveFloat = Field(default=1.0, description="Ball trail length, s.")
+    ball_outline_color_bgr: BgrColor = Field(
+        default=(20, 20, 20), description="BGR colour of the ball marker outline."
+    )
     label_font_scale: PositiveFloat = Field(default=0.5, description="OpenCV label font scale.")
     possession_bar_height_fraction: float = Field(
         default=0.04,

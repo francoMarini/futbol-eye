@@ -94,8 +94,8 @@ pipeline:
     referee_color_bgr: [0, 215, 255]
     # BGR colour of the ball.
     ball_color_bgr: [255, 255, 255]
-    # Ball trail length, s.
-    trail_length_s: 1.0
+    # BGR colour of the ball marker outline.
+    ball_outline_color_bgr: [20, 20, 20]
     # OpenCV label font scale.
     label_font_scale: 0.5
     # Possession bar height as a fraction of frame height.

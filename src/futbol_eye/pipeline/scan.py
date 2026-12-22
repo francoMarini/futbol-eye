@@ -121,7 +121,7 @@ def scan_clip(
     """Run pass 1 over every frame; `on_frame(i)` is called after frame i.
 
     Scene cuts are looked for with or without a pitch model: they also reset the tracker and
-    split the track ids, the ball trajectory and the ball trail.
+    split the track ids and the ball trajectory.
     """
     tracker = components.tracker_factory(fps)
     ids = _ShotIds()

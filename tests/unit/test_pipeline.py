@@ -191,23 +191,45 @@ def _run(
 class _DrawCall:
     roles: dict[int, Role]
     speeds: dict[int, float]
+    ball_xy: tuple[float, float]
+    interpolated: bool
+    owner_id: int | None
 
 
 def _spy_draw_frame(monkeypatch: pytest.MonkeyPatch) -> list[_DrawCall]:
-    """Record the per-frame roles and speed labels that pass 2 hands to `draw_frame`."""
+    """Record the per-frame values that pass 2 hands to `draw_frame`."""
     calls: list[_DrawCall] = []
     real = outputs.draw_frame
 
-    def spy(
+    def spy(  # noqa: PLR0913, PLR0917 - mirrors `draw_frame`
         frame: np.ndarray,
         tracks: Tracks,
         teams: object,
         speeds_kmh: dict[int, float],
+        ball_xy: np.ndarray,
+        ball_interpolated: bool,
+        owner_id: int | None,
         *rest: object,
     ) -> np.ndarray:
-        roles = dict(zip(tracks.track_ids.tolist(), tracks.roles, strict=True))
-        calls.append(_DrawCall(roles=roles, speeds=dict(speeds_kmh)))
-        return real(frame, tracks, teams, speeds_kmh, *rest)  # type: ignore[arg-type]
+        calls.append(
+            _DrawCall(
+                roles=dict(zip(tracks.track_ids.tolist(), tracks.roles, strict=True)),
+                speeds=dict(speeds_kmh),
+                ball_xy=(float(ball_xy[0]), float(ball_xy[1])),
+                interpolated=ball_interpolated,
+                owner_id=owner_id,
+            )
+        )
+        return real(  # type: ignore[call-arg]
+            frame,
+            tracks,
+            teams,  # type: ignore[arg-type]
+            speeds_kmh,
+            ball_xy,
+            ball_interpolated,
+            owner_id,
+            *rest,  # type: ignore[arg-type]
+        )
 
     monkeypatch.setattr(outputs, "draw_frame", spy)
     return calls
@@ -397,6 +419,39 @@ def test_clip_without_any_homography_still_writes_all_artifacts(
     # Speeds are hidden on the video too: no frame gets a speed label.
     assert len(calls) == N_FRAMES
     assert all(c.speeds == {} for c in calls)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_ball_and_its_owner_reach_the_frame_they_belong_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leaves, arrives, unseen = 8, 23, 3
+
+    def true_xy(i: int) -> tuple[float, float]:
+        """At player 1's feet, then a straight pass to player 3."""
+        share = min(max((i - leaves) / (arrives - leaves), 0.0), 1.0)
+        return 25.0 + i + 80.0 * share, 70.0
+
+    def seen_xy(i: int) -> tuple[float, float] | None:
+        return None if i == unseen else true_xy(i)
+
+    calls = _spy_draw_frame(monkeypatch)
+    result = _run(tmp_path, _components(ball=seen_xy))
+
+    assert len(calls) == N_FRAMES
+    np.testing.assert_allclose(
+        [c.ball_xy for c in calls], [true_xy(i) for i in range(N_FRAMES)], atol=1e-6
+    )
+    assert [i for i, c in enumerate(calls) if c.interpolated] == [unseen]
+    owners = [c.owner_id for c in calls]
+    assert owners[: leaves + 1] == [1] * (leaves + 1)
+    assert owners[leaves + 1 : arrives] == [None] * (arrives - leaves - 1)
+    assert owners[arrives:] == [3] * (N_FRAMES - arrives)
+    # The passing team keeps the possession share until the ball arrives.
+    stats = _stats(result)
+    team = {t.track_id: t.team for t in stats.tracks}[1]
+    assert team is not None
+    assert stats.possession[team] == pytest.approx(arrives / N_FRAMES)
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")

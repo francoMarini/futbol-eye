@@ -1,4 +1,8 @@
-"""Per-frame annotation: boxes, track-id and speed labels, ball trail and possession bar.
+"""Per-frame annotation: boxes, labels, ball marker, possessor ring and possession bar.
+
+A triangle above the ball marks where it is, dimmer when that position is interpolated. An
+ellipse on the ground, in the colour of the player's box, marks the player who has the ball in
+that same frame. The caller says who that is: nothing here works out possession.
 
 Every drawn box gets a `#<track_id>` label above it (spec §7.7). Missing data is hidden, not
 zeroed: a NaN or absent speed draws no speed label under the box. A player (or
@@ -19,13 +23,21 @@ import supervision as sv
 from numpy.typing import NDArray
 
 from futbol_eye.config import BgrColor, RenderConfig
-from futbol_eye.domain.types import FloatArray, Role, Tracks, as_points
+from futbol_eye.domain.types import XY_DIMS, FloatArray, Role, Tracks
 
 # Frame height the base sizes below are tuned for, px.
 _REFERENCE_HEIGHT = 720
 _BOX_THICKNESS = 2
-_TRAIL_THICKNESS = 3
-_BALL_RADIUS = 5
+# Ball marker: the gap runs from the ball centre to the tip, and clears a ball up to 12 px wide.
+_MARKER_GAP = 11
+_MARKER_HEIGHT = 13
+_MARKER_HALF_WIDTH = 8
+_MARKER_OUTLINE = 1
+_RING_THICKNESS = 2
+# Ring width in box widths, and its height as a share of its width (perspective of the ground).
+_RING_BOX_WIDTHS = 2.0
+_RING_FLATNESS = 0.35
+_FULL_TURN_DEG = 360
 _LABEL_THICKNESS = 1
 _LABEL_PADDING = 4
 _INTERPOLATED_BLEND = 0.5
@@ -117,43 +129,52 @@ def _draw_labels(  # noqa: PLR0913, PLR0917 - private helper, one argument per l
     ).annotate(scene, sv.Detections(xyxy=xyxy), labels=labels)
 
 
-def _draw_trail(
+def _draw_owner_ring(
     scene: NDArray[np.uint8],
-    trail: FloatArray,
-    interpolated: NDArray[np.bool_],
+    tracks: Tracks,
+    teams: Mapping[int, int],
+    owner_id: int | None,
     cfg: RenderConfig,
 ) -> None:
-    height = scene.shape[0]
-    pts = as_points(trail, "ball_trail")
-    flags = np.asarray(interpolated, dtype=np.bool_)
-    if flags.shape != (len(pts),):
-        raise ValueError(f"trail_interpolated must have shape ({len(pts)},), got {flags.shape}")
-    ok = np.isfinite(pts).all(axis=1)
-    base = np.array(cfg.ball_color_bgr, dtype=np.float64)
-    thickness = _scaled(_TRAIL_THICKNESS, height)
-    for i in range(1, len(pts)):
-        if not (ok[i - 1] and ok[i]):
+    """Draw a flat ellipse at the owner's feet; nothing when the owner has no box here."""
+    for box, role, tid in zip(tracks.xyxy, tracks.roles, tracks.track_ids, strict=True):
+        if int(tid) != owner_id:
             continue
-        color = base * _INTERPOLATED_BLEND if flags[i] else base
-        cv2.line(
+        x1, _, x2, y2 = box
+        half_width = (x2 - x1) * _RING_BOX_WIDTHS / 2
+        cv2.ellipse(
             scene,
-            (round(pts[i - 1, 0]), round(pts[i - 1, 1])),
-            (round(pts[i, 0]), round(pts[i, 1])),
-            tuple(int(c) for c in color),
-            thickness,
+            (round((x1 + x2) / 2), round(y2)),
+            (max(_MIN_PX, round(half_width)), max(_MIN_PX, round(half_width * _RING_FLATNESS))),
+            0,
+            0,
+            _FULL_TURN_DEG,
+            _box_color(role, teams.get(int(tid)), cfg),
+            _scaled(_RING_THICKNESS, scene.shape[0]),
             cv2.LINE_AA,
         )
-    last = np.flatnonzero(ok)
-    if len(last):
-        x, y = pts[last[-1]]
-        cv2.circle(
-            scene,
-            (round(x), round(y)),
-            _scaled(_BALL_RADIUS, height),
-            cfg.ball_color_bgr,
-            -1,
-            cv2.LINE_AA,
-        )
+
+
+def _draw_ball_marker(
+    scene: NDArray[np.uint8], ball_xy: FloatArray, interpolated: bool, cfg: RenderConfig
+) -> None:
+    """Draw an outlined triangle whose tip stops just above the ball; nothing without a ball."""
+    xy = np.asarray(ball_xy, dtype=np.float64)
+    if xy.shape != (XY_DIMS,):
+        raise ValueError(f"ball_xy must have shape ({XY_DIMS},), got {xy.shape}")
+    if not np.isfinite(xy).all():
+        return
+    height = scene.shape[0]
+    x, tip = round(xy[0]), round(xy[1]) - _scaled(_MARKER_GAP, height)
+    half_width = _scaled(_MARKER_HALF_WIDTH, height)
+    top = tip - _scaled(_MARKER_HEIGHT, height)
+    triangle = np.array([[x - half_width, top], [x + half_width, top], [x, tip]], dtype=np.int32)
+    blend = _INTERPOLATED_BLEND if interpolated else 1.0
+    fill = tuple(round(c * blend) for c in cfg.ball_color_bgr)
+    # The outline is centred on the edge, so it goes first and the fill keeps its full size.
+    outline = 2 * _scaled(_MARKER_OUTLINE, height) + 1
+    cv2.polylines(scene, [triangle], True, cfg.ball_outline_color_bgr, outline, cv2.LINE_AA)
+    cv2.fillPoly(scene, [triangle], fill, cv2.LINE_AA)
 
 
 def possession_bar_extents(
@@ -191,16 +212,22 @@ def draw_frame(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
     tracks: Tracks,
     teams: Mapping[int, int],
     speeds_kmh: Mapping[int, float],
-    ball_trail: FloatArray,
-    trail_interpolated: NDArray[np.bool_],
+    ball_xy: FloatArray,
+    ball_interpolated: bool,
+    owner_id: int | None,
     possession: Mapping[int, float],
     cfg: RenderConfig,
 ) -> NDArray[np.uint8]:
-    """Return a new annotated copy of a BGR `frame`; the input is never modified."""
+    """Return a new annotated copy of a BGR `frame`; the input is never modified.
+
+    `ball_xy` is the ball centre in this frame, shape (2,), NaN when there is no ball.
+    `owner_id` is the track id of the player who has the ball in this frame, or None.
+    """
     if frame.ndim != _FRAME_NDIM or frame.shape[2] != _BGR_CHANNELS or frame.dtype != np.uint8:
         raise ValueError(f"frame must be uint8 (H, W, 3), got {frame.dtype} {frame.shape}")
     scene = np.ascontiguousarray(frame).copy()
+    _draw_owner_ring(scene, tracks, teams, owner_id, cfg)
     _draw_boxes(scene, tracks, teams, speeds_kmh, cfg)
-    _draw_trail(scene, ball_trail, trail_interpolated, cfg)
+    _draw_ball_marker(scene, ball_xy, ball_interpolated, cfg)
     _draw_possession(scene, possession, cfg)
     return scene

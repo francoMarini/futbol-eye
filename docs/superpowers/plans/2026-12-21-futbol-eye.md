@@ -101,7 +101,7 @@ This plan argues from it and does not repeat its rationale.
    a variable frame rate is rejected with 422 and a clear message, never by a crash. Test:
    Task 29 `test_rejects_zero_fps`.
 2. **No players or no ball in the whole clip.** The pipeline completes with empty stats, an
-   empty possession table and an empty ball trail. No `ZeroDivisionError` and no NaN in the
+   empty possession table and no ball marker. No `ZeroDivisionError` and no NaN in the
    JSON. Test: Task 26 `test_clip_without_detections_completes`.
 3. **Fewer tracks than clusters, or identical kits.** With 0–1 tracks, or all crops identical,
    the team clusterer neither crashes nor raises inside KMeans. Every track gets team `0` and
@@ -640,13 +640,13 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 **Interfaces:**
 - Consumes: `Tracks`, `BallTrack`, `PitchModel`, `ClipStats`, and `RenderConfig` (colours,
-  trail length, label font scale, possession bar height as a fraction of the frame height).
+  label font scale, possession bar height as a fraction of the frame height).
 - Produces:
   - `palette.TEAM_COLORS: tuple[BGR, BGR]`, `REFEREE_COLOR`, `BALL_COLOR` (a shared palette;
     the Space CSS reuses its hex values).
   - `def draw_frame(frame: NDArray[np.uint8], tracks: Tracks, teams: Mapping[int, int],
-    speeds_kmh: Mapping[int, float], ball_trail: FloatArray, trail_interpolated:
-    NDArray[np.bool_], possession: Mapping[int, float], cfg: RenderConfig) ->
+    speeds_kmh: Mapping[int, float], ball_xy: FloatArray, ball_interpolated: bool,
+    owner_id: int | None, possession: Mapping[int, float], cfg: RenderConfig) ->
     NDArray[np.uint8]`. It uses supervision annotators where they fit and returns a new array.
   - `class H264Writer`: a context manager with `__init__(path: Path, fps: float, size:
     tuple[int, int])` and `write(frame)`. It pipes raw BGR into

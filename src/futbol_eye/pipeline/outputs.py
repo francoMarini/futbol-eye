@@ -8,12 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-from numpy.typing import NDArray
 
 from futbol_eye import __version__
-from futbol_eye.ball.recovery import BallTrack
 from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.timing import frames_for
 from futbol_eye.domain.types import FloatArray, Role, Tracks
 from futbol_eye.io.video import iter_frames
 from futbol_eye.metrics.heatmap import team_heatmap
@@ -36,21 +33,6 @@ from futbol_eye.render.schemas import (
 )
 
 
-def ball_trail(
-    ball: BallTrack, breaks: NDArray[np.bool_], i: int, length: int
-) -> tuple[FloatArray, NDArray[np.bool_]]:
-    """Ball image positions and interpolated flags of the trail ending at frame `i`.
-
-    The trail covers at most `length` frames and starts no earlier than the last scene cut, so
-    it never joins two shots.
-    """
-    start = max(0, i - length + 1)
-    cuts = np.flatnonzero(breaks[start + 1 : i + 1])
-    if len(cuts):
-        start += int(cuts[-1]) + 1
-    return ball.image_xy[start : i + 1], ball.interpolated[start : i + 1]
-
-
 def _with_track_roles(tracks: Tracks, roles: Mapping[int, Role]) -> Tracks:
     """`tracks` with each box's role replaced by its track's majority role (no flicker)."""
     return replace(tracks, roles=tuple(roles[int(tid)] for tid in tracks.track_ids))
@@ -71,8 +53,6 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
     changes a player's colour.
     """
     n = len(scan.records)
-    breaks = scan.breaks
-    trail_frames = max(1, frames_for(cfg.render.trail_length_s, fps, mode="round"))
     counts: Counter[int] = Counter()
     written = 0
     with H264Writer(path, fps, scan.frame_size) as writer:
@@ -84,15 +64,15 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
                 counts[team] += 1
             total = sum(counts.values())
             shares = {t: c / total for t, c in counts.items()} if total else {}
-            trail, flags = ball_trail(analysis.ball, breaks, i, trail_frames)
             writer.write(
                 draw_frame(
                     frame,
                     _with_track_roles(scan.records[i].tracks, analysis.roles),
                     analysis.teams,
                     analysis.speeds[i],
-                    trail,
-                    flags,
+                    analysis.ball.image_xy[i],
+                    bool(analysis.ball.interpolated[i]),
+                    analysis.ball_owners[i],
                     shares,
                     cfg.render,
                 )

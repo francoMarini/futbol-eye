@@ -20,6 +20,9 @@ Possession is sticky: when nobody is near, the last team keeps it, and it is Non
 some team has had possession. It also survives scene cuts, because the ball keeps its owner
 when the camera changes. A non-finite position is treated as missing.
 
+The owner itself is not sticky: `PossessionTracker.owner_id` is None in every frame where nobody
+is near, such as during a pass, while the team stays.
+
 Caller contract: pass only players that have a team assignment, never referees.
 """
 
@@ -76,6 +79,12 @@ class PossessionTracker:
     def __init__(self, cfg: MetricsConfig) -> None:
         self._cfg = cfg
         self._team: int | None = None
+        self._owner_id: int | None = None
+
+    @property
+    def owner_id(self) -> int | None:
+        """Track id of the player who has the ball in the last frame fed, None if nobody."""
+        return self._owner_id
 
     def update(
         self,
@@ -111,6 +120,7 @@ class PossessionTracker:
                 for p in players
                 if (xy := _finite_or_none(p.image_xy, "image_xy")) is not None
             )
+        self._owner_id = None if owner is None else owner.track_id
         if owner is not None:
             self._team = owner.team
         return self._team

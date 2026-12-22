@@ -5,10 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from futbol_eye.ball.recovery import BallTrack
 from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, Tracks
 from futbol_eye.pipeline.analysis import build_series, track_roles
-from futbol_eye.pipeline.outputs import ball_trail
 from futbol_eye.pipeline.scan import FrameRecord, Scan, _ShotIds, project_on_ground
 from futbol_eye.pitch.tracker import FrameHomography
 
@@ -97,24 +95,6 @@ def test_shot_ids_keep_first_shot_and_never_reuse_ids() -> None:
     ids.new_shot()
     np.testing.assert_array_equal(ids(np.array([1])), [8])
     assert ids(np.zeros(0, dtype=np.int64)).shape == (0,)
-
-
-def test_ball_trail_never_spans_a_cut() -> None:
-    n = 10
-    ball = BallTrack(
-        image_xy=np.arange(2 * n, dtype=np.float64).reshape(n, 2),
-        pitch_xy=np.full((n, 2), np.nan),
-        interpolated=np.arange(n) % 2 == 0,
-    )
-    breaks = np.zeros(n, dtype=np.bool_)
-    breaks[6] = True
-    pts, flags = ball_trail(ball, breaks, 8, length=5)
-    np.testing.assert_array_equal(pts, ball.image_xy[6:9])  # starts at the cut frame
-    np.testing.assert_array_equal(flags, ball.interpolated[6:9])
-    pts, _ = ball_trail(ball, breaks, 5, length=5)
-    np.testing.assert_array_equal(pts, ball.image_xy[1:6])  # the cut is ahead: full length
-    pts, _ = ball_trail(ball, breaks, 6, length=1)
-    np.testing.assert_array_equal(pts, ball.image_xy[6:7])
 
 
 def test_ground_projection_drops_points_above_the_horizon() -> None:
