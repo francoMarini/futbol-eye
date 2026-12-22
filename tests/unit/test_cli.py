@@ -12,6 +12,8 @@ from typer.testing import CliRunner
 from futbol_eye import __version__, components
 from futbol_eye.cli import app
 from futbol_eye.config import Settings, StorageConfig
+from futbol_eye.domain.types import VideoInfo
+from futbol_eye.io.frame_rate import FfprobeMissingError, VariableFrameRateError
 from futbol_eye.io.video import InvalidVideoError
 from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pipeline import ClipResult
@@ -458,6 +460,9 @@ def test_train_relative_runs_root_reaches_adapter_absolute(
 # --- analyze ---------------------------------------------------------------------------
 
 
+CHECK_FRAME_RATE = "futbol_eye.io.frame_rate.check_constant_frame_rate"
+
+
 def _patch_pipeline(
     monkeypatch: pytest.MonkeyPatch, analyze: Any, build_error: Exception | None = None
 ) -> list[Any]:
@@ -470,7 +475,8 @@ def _patch_pipeline(
             raise build_error
         return "components"
 
-    monkeypatch.setattr("futbol_eye.io.video.probe", lambda _path: None)
+    monkeypatch.setattr("futbol_eye.io.video.probe", lambda _path: VideoInfo(25.0, 64, 48, 10))
+    monkeypatch.setattr(CHECK_FRAME_RATE, lambda *_: None)
     monkeypatch.setattr(components, "build_components", fake_build)
     monkeypatch.setattr("futbol_eye.pipeline.analyze_clip", analyze)
     return built
@@ -548,6 +554,31 @@ def test_analyze_unreadable_video_exits_2_before_building(
     result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
     assert result.exit_code == 2
     assert "error: cannot open" in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        VariableFrameRateError("The video has a variable frame rate."),
+        FfprobeMissingError("ffprobe was not found on PATH"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+def test_analyze_failed_frame_rate_check_exits_2_before_building(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    built = _patch_pipeline(monkeypatch, _never_called)
+
+    def fail(*_: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(CHECK_FRAME_RATE, fail)
+    out = tmp_path / "o"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert f"error: {error}" in result.output
+    assert built == []
     assert not out.exists()
 
 

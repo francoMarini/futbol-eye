@@ -315,6 +315,25 @@ class ModelsConfig(_Frozen):
     )
 
 
+class VideoConfig(_Frozen):
+    max_timestamp_drift_frames: float = Field(
+        default=1.5,
+        gt=1,
+        le=10,
+        description=(
+            "Largest distance of a frame from its place at a constant frame rate, in frame "
+            "periods. Above 1, so that one dropped frame passes; the rest absorbs timestamps "
+            "rounded to the millisecond."
+        ),
+    )
+    ffprobe_timeout_s: float = Field(
+        default=30.0,
+        gt=0,
+        le=300,
+        description="Time limit for ffprobe to read the frame timestamps of a clip, s.",
+    )
+
+
 class ApiConfig(_Frozen):
     max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MiB.")
     max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
@@ -376,6 +395,7 @@ class Settings(BaseSettings):
 
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    video: VideoConfig = Field(default_factory=VideoConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
     queue: QueueConfig = Field(default_factory=QueueConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)

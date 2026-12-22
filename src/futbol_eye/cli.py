@@ -218,7 +218,8 @@ def analyze(
 ) -> None:
     """Analyse a clip and print the paths of the generated artifacts.
 
-    The input checks (video readable, `--out` usable) run before any model is downloaded.
+    The input checks (video readable, constant frame rate, `--out` usable) run before any model is
+    downloaded.
     """
     video = video.resolve()
     if not video.is_file():
@@ -229,13 +230,17 @@ def analyze(
 
     from futbol_eye import components, pipeline  # noqa: PLC0415 - lazy: ml extra
     from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye.io.frame_rate import (  # noqa: PLC0415 - lazy: video backend
+        FfprobeMissingError,
+        check_constant_frame_rate,
+    )
     from futbol_eye.io.video import InvalidVideoError, probe  # noqa: PLC0415 - lazy: video backend
 
-    try:
-        probe(video)
-    except InvalidVideoError as exc:
-        _fail(str(exc))
     settings = load_settings()
+    try:
+        check_constant_frame_rate(video, probe(video).fps, settings.video)
+    except (InvalidVideoError, FfprobeMissingError) as exc:
+        _fail(str(exc))
     try:
         built = components.build_components(settings)
     except ModuleNotFoundError as exc:

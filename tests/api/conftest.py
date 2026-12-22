@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from tests.api.support import Env, EnvFactory
 
+from futbol_eye.api import validation
 from futbol_eye.config import ApiConfig, Settings
 from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.worker import jobs
@@ -28,6 +29,12 @@ def fake_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
             progress(1.0)
 
     monkeypatch.setattr(jobs, "analyze_clip", fake)
+
+
+@pytest.fixture(autouse=True)
+def constant_frame_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every upload passes the ffprobe check, so that these tests need no ffmpeg."""
+    monkeypatch.setattr(validation, "check_constant_frame_rate", lambda *_: None)
 
 
 _current: list[Settings] = []

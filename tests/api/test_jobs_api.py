@@ -8,9 +8,11 @@ from rq.job import Job
 from tests.api.support import Env, EnvFactory
 
 from futbol_eye.api import app as app_module
+from futbol_eye.api import validation
 from futbol_eye.api.validation import BYTES_PER_MIB
 from futbol_eye.config import ApiConfig
 from futbol_eye.domain.artifacts import ArtifactName
+from futbol_eye.io.frame_rate import VariableFrameRateError, check_constant_frame_rate
 from futbol_eye.worker import jobs
 
 PROBLEM = "application/problem+json"
@@ -230,6 +232,29 @@ def test_post_exactly_at_limit_is_not_413(make_env: EnvFactory) -> None:
     env = make_env(api=ApiConfig(max_upload_mb=1))
     # Not a video, so 422, but the size gate lets exactly the limit through.
     _assert_problem(_post(env, b"\0" * BYTES_PER_MIB), 422)
+
+
+def test_post_variable_frame_rate_422(
+    env: Env, video_bytes: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def variable(*_: object) -> None:
+        raise VariableFrameRateError("The video has a variable frame rate.")
+
+    monkeypatch.setattr(validation, "check_constant_frame_rate", variable)
+    body = _assert_problem(_post(env, video_bytes), 422)
+    assert body["title"] == "Variable frame rate"
+    assert body["detail"] == "The video has a variable frame rate."
+    assert not list(env.settings.storage.root.iterdir())
+
+
+def test_post_without_ffprobe_is_refused_as_a_server_error(
+    env: Env, video_bytes: bytes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(validation, "check_constant_frame_rate", check_constant_frame_rate)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    body = _assert_problem(_post(env, video_bytes), 500)
+    assert "ffprobe" not in str(body["detail"])
+    assert not list(env.settings.storage.root.iterdir())
 
 
 def test_post_too_long_422(make_env: EnvFactory, synthetic_video: Callable[..., Path]) -> None:

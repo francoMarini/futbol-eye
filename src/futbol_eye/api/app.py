@@ -95,7 +95,12 @@ def create_app(
         try:
             upload = await receive_upload(request, dest, limit_bytes)
             await run_in_threadpool(
-                validate_video, dest, upload.content_type, upload.size_bytes, settings.api
+                validate_video,
+                dest,
+                upload.content_type,
+                upload.size_bytes,
+                settings.api,
+                settings.video,
             )
             await run_in_threadpool(jobs.submit, job_id)
         except BaseException:

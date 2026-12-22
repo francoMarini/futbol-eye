@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from futbol_eye.config import ApiConfig
+from futbol_eye.config import ApiConfig, VideoConfig
 from futbol_eye.domain.types import VideoInfo
+from futbol_eye.io.frame_rate import VariableFrameRateError, check_constant_frame_rate
 from futbol_eye.io.video import InvalidVideoError, probe
 
 BYTES_PER_MIB = 1024 * 1024
@@ -49,8 +50,18 @@ class InvalidVideo(InputRejected):
     title = "Invalid video"
 
 
-def validate_video(path: Path, content_type: str, size_bytes: int, cfg: ApiConfig) -> VideoInfo:
-    """Check media type, size, decodability, duration and resolution, in that order."""
+class VariableFrameRate(InputRejected):
+    status = 422
+    title = "Variable frame rate"
+
+
+def validate_video(
+    path: Path, content_type: str, size_bytes: int, cfg: ApiConfig, video_cfg: VideoConfig
+) -> VideoInfo:
+    """Check media type, size, decodability, duration, resolution and frame rate, in that order.
+
+    `FfprobeMissingError` is let through, so a broken installation is a 500 and accepts nothing.
+    """
     media_type = content_type.split(";", 1)[0].strip().lower()
     if media_type not in cfg.allowed_media_types:
         allowed = ", ".join(sorted(cfg.allowed_media_types))
@@ -74,4 +85,10 @@ def validate_video(path: Path, content_type: str, size_bytes: int, cfg: ApiConfi
             f"The video is {info.width}x{info.height}; its short side may be at most "
             f"{cfg.max_input_height} px."
         )
+    try:
+        check_constant_frame_rate(path, info.fps, video_cfg)
+    except VariableFrameRateError as exc:
+        raise VariableFrameRate(str(exc)) from exc
+    except InvalidVideoError as exc:  # like the message above, this one names no path
+        raise InvalidVideo(str(exc)) from exc
     return info
