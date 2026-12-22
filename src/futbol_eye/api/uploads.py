@@ -22,6 +22,8 @@ MULTIPART_MEDIA_TYPE = "multipart/form-data"
 # Boundaries, part headers and small form fields around the file: the body may exceed the
 # file limit by at most this much before it is cut off.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
+# Longest part header name, and longest value, kept in memory while parsing.
+MAX_PART_HEADER_BYTES = 8 * 1024
 
 
 class MalformedUpload(InputRejected):
@@ -42,6 +44,13 @@ class ReceivedUpload:
     size_bytes: int
 
 
+def _append_capped(buffer: bytearray, data: bytes) -> None:
+    """Append `data` to a part header buffer, refusing headers past the cap."""
+    if len(buffer) + len(data) > MAX_PART_HEADER_BYTES:
+        raise MalformedUpload(f"A part header is longer than {MAX_PART_HEADER_BYTES} bytes.")
+    buffer += data
+
+
 class _FileSink:
     """Parser callbacks writing the `file` part to `dest`."""
 
@@ -58,6 +67,7 @@ class _FileSink:
         self.size_bytes = 0
         self.content_type = ""
         self.found = False
+        self.ended = False
 
     def count_body(self, n: int) -> None:
         self._body_bytes += n
@@ -68,10 +78,10 @@ class _FileSink:
         self._headers = {}
 
     def on_header_field(self, data: bytes, start: int, end: int) -> None:
-        self._field += data[start:end]
+        _append_capped(self._field, data[start:end])
 
     def on_header_value(self, data: bytes, start: int, end: int) -> None:
-        self._value += data[start:end]
+        _append_capped(self._value, data[start:end])
 
     def on_header_end(self) -> None:
         name = self._field.decode("latin-1").lower()
@@ -99,6 +109,9 @@ class _FileSink:
         self.close()
         if self.found:
             self._done = True
+
+    def on_end(self) -> None:
+        self.ended = True
 
     def close(self) -> None:
         if self._out is not None:
@@ -130,6 +143,7 @@ async def receive_upload(request: Request, dest: Path, limit_bytes: int) -> Rece
                 "on_headers_finished": sink.on_headers_finished,
                 "on_part_data": sink.on_part_data,
                 "on_part_end": sink.on_part_end,
+                "on_end": sink.on_end,
             },
         )
         async for chunk in request.stream():
@@ -140,6 +154,8 @@ async def receive_upload(request: Request, dest: Path, limit_bytes: int) -> Rece
         raise MalformedUpload(f"The multipart body could not be parsed: {exc}") from exc
     finally:
         sink.close()
+    if not sink.ended:
+        raise MalformedUpload("The multipart body ends before its closing boundary.")
     if not sink.found:
         raise MissingFile(f"The multipart body has no '{FILE_FIELD}' field.")
     return ReceivedUpload(sink.content_type, sink.size_bytes)

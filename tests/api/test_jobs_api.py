@@ -143,6 +143,35 @@ def test_post_malformed_multipart_422(env: Env) -> None:
     _assert_problem(response, 422)
 
 
+def _multipart(video: bytes, *, closed: bool) -> bytes:
+    head = (
+        b"--x\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="clip.mp4"\r\n'
+        b"Content-Type: video/mp4\r\n\r\n"
+    )
+    return head + video + (b"\r\n--x--\r\n" if closed else b"")
+
+
+def test_post_closed_multipart_body_is_accepted(env: Env, video_bytes: bytes) -> None:
+    response = env.client.post(
+        "/v1/jobs",
+        content=_multipart(video_bytes, closed=True),
+        headers={"content-type": "multipart/form-data; boundary=x"},
+    )
+    assert response.status_code == 202
+
+
+def test_post_unterminated_multipart_422(env: Env, video_bytes: bytes) -> None:
+    response = env.client.post(
+        "/v1/jobs",
+        content=_multipart(video_bytes, closed=False),
+        headers={"content-type": "multipart/form-data; boundary=x"},
+    )
+    body = _assert_problem(response, 422)
+    assert body["title"] == "Malformed upload"
+    assert not list(env.settings.storage.root.iterdir())
+
+
 def test_post_multipart_without_boundary_422(env: Env) -> None:
     response = env.client.post(
         "/v1/jobs", content=b"", headers={"content-type": "multipart/form-data"}
