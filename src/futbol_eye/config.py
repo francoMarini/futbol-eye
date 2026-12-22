@@ -271,19 +271,25 @@ class PipelineConfig(_Frozen):
 
 class ModelsConfig(_Frozen):
     detector_repo: str = Field(
-        default="futbol-eye/detector",
+        default="FrankImLate/detector",
         description="HF repo of the detector.",
     )
-    detector_revision: str | None = Field(default=None, description="Pinned detector revision.")
+    detector_revision: str | None = Field(
+        default="5cb0be02ff10c0b329d35c3b583504312b74b4e4",
+        description="Pinned detector commit SHA.",
+    )
     detector_file: str = Field(
         default="best.pt",
         description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
     pitch_repo: str = Field(
-        default="futbol-eye/pitch-keypoints",
+        default="FrankImLate/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
-    pitch_revision: str | None = Field(default=None, description="Pinned pitch model revision.")
+    pitch_revision: str | None = Field(
+        default="1ab9640e618770538f27174b41344b211bb2ee50",
+        description="Pinned pitch model commit SHA.",
+    )
     pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(
         default="google/siglip-base-patch16-224",

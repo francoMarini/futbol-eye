@@ -9,8 +9,8 @@ Accepted
 The pipeline needs three sets of weights: the detector, the pitch keypoint model and SigLIP.
 Baking them into the Docker image would tie the code lifecycle to the model lifecycle and make
 the image large. The detector and pitch models are published by the owner's training notebook
-to the Hub as `best.pt`, next to `metrics.json` and a model card. Until those weights exist
-(and for the end-to-end test), the pipeline must still run.
+to the Hub as `best.pt`, next to `metrics.json` and a model card. The pipeline must also run
+without them (before they were published, and for the end-to-end test).
 
 ## Decision
 
@@ -24,7 +24,7 @@ to the Hub as `best.pt`, next to `metrics.json` and a model card. Until those we
 - An unset pitch revision gives `pitch=None`, which runs the pipeline in degraded mode (no
   homography, so no radar positions or pitch-space metrics).
 - The `coco` source uses the COCO-pretrained `yolo26n.pt` and no pitch model. Ultralytics
-  fetches that file by name. This is the fallback before our weights exist.
+  fetches that file by name. This is the fallback that needs none of our weights.
 - SigLIP is a public third-party model and is pinned by commit SHA in the same way.
 - `huggingface_hub` is in the `ml` extra, which the inference image installs, as well as in
   `train`.

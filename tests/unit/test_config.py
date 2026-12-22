@@ -44,12 +44,26 @@ def test_defaults_match_spec() -> None:
     assert s.api.max_clip_s == 30
     assert s.api.max_input_height == 1080
     assert s.models.detector_source == "hub"
-    assert s.models.detector_revision is None
     assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
     assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
     assert p.ball.max_speed_kmh == 162.0
     assert p.ball.max_outlier_run_s == 0.2
     assert p.detection.conf == 0.1
+
+
+@pytest.mark.parametrize(
+    ("model", "repo", "revision"),
+    [
+        ("detector", "FrankImLate/detector", "5cb0be02ff10c0b329d35c3b583504312b74b4e4"),
+        ("pitch", "FrankImLate/pitch-keypoints", "1ab9640e618770538f27174b41344b211bb2ee50"),
+    ],
+)
+def test_defaults_are_the_published_revisions(model: str, repo: str, revision: str) -> None:
+    models = Settings().models
+    pinned = getattr(models, f"{model}_revision")
+    assert getattr(models, f"{model}_repo") == repo
+    assert pinned == revision
+    assert re.fullmatch(r"[0-9a-f]{40}", pinned)
 
 
 def test_env_override_nested(monkeypatch: pytest.MonkeyPatch) -> None:
