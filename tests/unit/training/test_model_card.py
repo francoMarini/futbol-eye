@@ -72,6 +72,24 @@ def test_card_without_a_wandb_url_does_not_mention_wandb(
     assert "(`fliplr`): 0.5\n\n## Intended use" in card  # no gap where the lines were
 
 
+def test_each_task_has_its_own_intended_use(
+    detect_cfg: TrainConfig,
+    detect_metrics: DetectionMetrics,
+    pitch_cfg: TrainConfig,
+    pitch_metrics: PitchMetrics,
+) -> None:
+    detect = render_model_card(detect_cfg, detect_metrics, "")
+    pitch = render_model_card(pitch_cfg, pitch_metrics, "")
+    assert "The model detects players, goalkeepers, referees and the ball in broadcast" in detect
+    assert "pitch keypoints" not in detect
+    assert "The model finds pitch keypoints in broadcast" in pitch
+    assert "goalkeepers" not in pitch
+    for card in (detect, pitch):
+        assert "betting" in card
+        assert "were not tested" not in card
+        assert "- The scores above cover broadcast footage only." in card
+
+
 def test_template_is_packaged() -> None:
     assert resources.files("futbol_eye.training.templates").joinpath(TEMPLATE_NAME).is_file()
     assert "${" in load_template()

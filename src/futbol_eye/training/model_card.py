@@ -21,6 +21,10 @@ SUMMARIES = {
     "pose": "YOLO26 pose model that finds the 32 pitch keypoints used to fit a homography to the "
     "105 x 68 m pitch.",
 }
+INTENDED_USES = {
+    "detect": "detects players, goalkeepers, referees and the ball",
+    "pose": "finds pitch keypoints",
+}
 
 
 def load_template() -> str:
@@ -104,6 +108,7 @@ def render_model_card(
         project_url=PROJECT_URL,
         title=TITLES[cfg.task],
         summary=SUMMARIES[cfg.task],
+        intended_use=INTENDED_USES[cfg.task],
         base_model=cfg.base_model,
         imgsz=cfg.imgsz,
         epochs=cfg.epochs,
