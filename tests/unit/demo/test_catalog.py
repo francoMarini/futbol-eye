@@ -20,6 +20,7 @@ def _entry(**overrides: Any) -> dict[str, Any]:
         "download_url": "https://upload.wikimedia.org/a.720p.vp9.webm",
         "start_s": 324,
         "duration_s": 18,
+        "source_duration_s": 2778,
         "license": "CC-BY-3.0",
         "attribution": "NK Nafta 1903",
         "license_url": "https://creativecommons.org/licenses/by/3.0/",
@@ -52,6 +53,7 @@ def test_catalog_has_the_approved_segments() -> None:
     clips = load_catalog(CATALOG)
     assert [clip.start_s for clip in clips] == [324, 78, 1134, 2688]
     assert [clip.duration_s for clip in clips] == [18, 18, 18, 18]
+    assert [clip.source_duration_s for clip in clips] == [2778, 2716, 2717, 2778]
     assert all(clip.download_url.endswith(".720p.vp9.webm") for clip in clips)
     assert {clip.attribution for clip in clips} == {"NK Nafta 1903"}
     assert {clip.license_url for clip in clips} == {"https://creativecommons.org/licenses/by/3.0/"}
@@ -79,6 +81,24 @@ def test_durations_outside_15_to_20_are_rejected(duration_s: float) -> None:
 def test_bad_start_is_rejected(start_s: float) -> None:
     with pytest.raises(ValidationError, match="start_s"):
         DemoClip.model_validate(_entry(start_s=start_s))
+
+
+def test_a_segment_may_end_with_its_source() -> None:
+    clip = DemoClip.model_validate(_entry(source_duration_s=342))
+    assert clip.start_s + clip.duration_s == clip.source_duration_s
+
+
+@pytest.mark.parametrize("source_duration_s", [341.9, 0, -1, float("nan"), float("inf"), None])
+def test_a_segment_outside_its_source_is_rejected(source_duration_s: float | None) -> None:
+    with pytest.raises(ValidationError, match="source_duration_s"):
+        DemoClip.model_validate(_entry(source_duration_s=source_duration_s))
+
+
+def test_the_source_duration_is_required() -> None:
+    entry = _entry()
+    del entry["source_duration_s"]
+    with pytest.raises(ValidationError, match="source_duration_s"):
+        DemoClip.model_validate(entry)
 
 
 @pytest.mark.parametrize("license_id", ["CC-BY-SA-3.0", "CC-BY-4.0", "CC0-1.0", ""])

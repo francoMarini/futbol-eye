@@ -34,7 +34,8 @@ ml = [
     "umap-learn",
     "trackers==2.7.1",
     "huggingface_hub",
-    # The HTTP client of huggingface_hub, whose errors our Hub adapter handles.
+    # The HTTP client of huggingface_hub, whose errors our Hub adapter handles; it also
+    # downloads the sources of the demo.
     "httpx2>=2",
 ]
 train = [

@@ -38,6 +38,7 @@ def _entry(slug: str, **over: Any) -> dict[str, Any]:
         "download_url": f"https://example.org/{slug}.webm",
         "start_s": 3,
         "duration_s": CLIP_S,
+        "source_duration_s": 60,
         "license": "CC-BY-3.0",
         "attribution": "NK Nafta 1903",
         "license_url": "https://creativecommons.org/licenses/by/3.0/",

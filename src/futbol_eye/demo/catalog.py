@@ -2,10 +2,17 @@
 
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    model_validator,
+)
 
 MIN_CLIP_S = 15.0
 MAX_CLIP_S = 20.0
@@ -41,9 +48,22 @@ class DemoClip(BaseModel):
         allow_inf_nan=False,
         description="Length of the segment, s.",
     )
+    source_duration_s: float = Field(
+        gt=0, allow_inf_nan=False, description="Length of the whole source video, s."
+    )
     license: Literal["CC-BY-3.0"] = Field(description="SPDX identifier of the video licence.")
     attribution: Text = Field(description="Author to credit.")
     license_url: HttpsUrl = Field(description="Text of the licence.")
+
+    @model_validator(mode="after")
+    def _segment_is_inside_the_source(self) -> Self:
+        end_s = self.start_s + self.duration_s
+        if end_s > self.source_duration_s:
+            raise ValueError(
+                f"the segment ends at {end_s:g} s, after source_duration_s "
+                f"({self.source_duration_s:g} s)"
+            )
+        return self
 
 
 _CATALOG = TypeAdapter(list[DemoClip])

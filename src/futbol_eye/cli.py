@@ -1,6 +1,7 @@
-"""Command line interface: version, analyze, render-demo, the service and training commands.
+"""Command line interface: version, analyze, the demo, service and training commands.
 
-The training commands are train, evaluate and publish.
+The demo commands are fetch-demo-sources and render-demo; the training commands are train,
+evaluate and publish.
 """
 
 import os
@@ -24,6 +25,7 @@ from futbol_eye.training.metrics import (
 from futbol_eye.training.model_card import render_model_card
 
 if TYPE_CHECKING:
+    from futbol_eye.demo.catalog import DemoClip
     from futbol_eye.pipeline.types import PipelineComponents
 
 app = typer.Typer(help="FutbolEye: football broadcast clip analysis.", no_args_is_help=True)
@@ -54,6 +56,8 @@ class TrainTask(StrEnum):
 _CONFIG_TASK: dict[TrainTask, EvalTask] = {TrainTask.detect: "detect", TrainTask.pitch: "pose"}
 
 ConfigOpt = Annotated[Path, typer.Option("--config", help="Training YAML file.")]
+CatalogOpt = Annotated[Path, typer.Option("--catalog", help="Clip catalogue (YAML).")]
+DEFAULT_CATALOG = Path("demo/clips.yaml")
 
 
 def _fail(message: str) -> NoReturn:
@@ -273,15 +277,52 @@ def analyze(
         typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
 
 
+def _load_catalog(path: Path) -> "list[DemoClip]":
+    import yaml  # noqa: PLC0415 - lazy: demo only
+
+    from futbol_eye.demo.catalog import load_catalog  # noqa: PLC0415 - lazy: demo only
+
+    try:
+        return load_catalog(path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        _fail(f"cannot load the catalogue {path}: {exc}")
+
+
+@app.command()
+def fetch_demo_sources(
+    out: Annotated[Path, typer.Option("--out", help="Folder for one <slug>.webm per clip.")],
+    catalog: CatalogOpt = DEFAULT_CATALOG,
+) -> None:
+    """Download the sources that render-demo cuts the clips from.
+
+    Only the first part of each video is fetched, up to a margin after the clip, in ranges with a
+    pause between requests. The first refusal of the server stops the command.
+    """
+    clips = _load_catalog(catalog)
+    try:
+        from futbol_eye.demo.sources import (  # noqa: PLC0415 - lazy: ml extra
+            SourceFetchError,
+            fetch_sources,
+        )
+    except ModuleNotFoundError as exc:
+        _fail(f"{exc}. {ML_EXTRA_HINT}")
+
+    def report(slug: str, written: int, size: int) -> None:
+        typer.echo(f"{slug}: {written} of {size} bytes")
+
+    try:
+        fetch_sources(clips, out.resolve(), report)
+    except (SourceFetchError, OSError) as exc:
+        _fail(str(exc))
+
+
 @app.command()
 def render_demo(
     out: Annotated[Path, typer.Option("--out", help="Folder of the static demo.")],
     sources: Annotated[
         Path, typer.Option("--sources", help="Folder with one <slug>.webm per clip.")
     ],
-    catalog: Annotated[Path, typer.Option("--catalog", help="Clip catalogue (YAML).")] = Path(
-        "demo/clips.yaml"
-    ),
+    catalog: CatalogOpt = DEFAULT_CATALOG,
 ) -> None:
     """Cut and analyse every clip of the catalogue, then write manifest.json and demo.gif.
 
@@ -292,17 +333,11 @@ def render_demo(
     if out.exists() and not out.is_dir():
         _fail(f"--out exists and is not a directory: {out}")
 
-    import yaml  # noqa: PLC0415 - lazy: render-demo only
-
-    from futbol_eye.demo.catalog import load_catalog  # noqa: PLC0415 - lazy: render-demo only
     from futbol_eye.demo.render import DemoRenderError  # noqa: PLC0415 - lazy: video backend
     from futbol_eye.demo.render import render_demo as render  # noqa: PLC0415 - lazy: video backend
     from futbol_eye.io.frame_rate import FfprobeMissingError  # noqa: PLC0415 - lazy: video backend
 
-    try:
-        clips = load_catalog(catalog)
-    except (OSError, ValueError, yaml.YAMLError) as exc:
-        _fail(f"cannot load the catalogue {catalog}: {exc}")
+    clips = _load_catalog(catalog)
     settings = _service_settings()
 
     def report(slug: str, seconds: float) -> None:

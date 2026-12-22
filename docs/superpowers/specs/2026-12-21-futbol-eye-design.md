@@ -200,7 +200,7 @@ futbol-eye/
 ├── src/futbol_eye/
 │   ├── config.py            # pydantic-settings, all thresholds
 │   ├── logging.py           # structlog JSON setup
-│   ├── cli.py               # Typer: analyze, train, evaluate, publish, render-demo
+│   ├── cli.py               # Typer: analyze, train, evaluate, publish, fetch-demo-sources, render-demo
 │   ├── domain/              # typed dataclasses: Detection, Track, FrameResult, ClipStats…
 │   ├── detection/           # Detector protocol + Ultralytics adapter
 │   ├── tracking/            # Tracker protocol + trackers.ByteTrackTracker adapter
