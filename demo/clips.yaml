@@ -1,5 +1,5 @@
 # Licensed source clips of the public demo. Attribution and changes: CREDITS.md.
-# Approved alternates, not rendered: bilje (start 822 s), beltinci (start 2688 s).
+# Approved alternates, not rendered: bilje (start 822 s), sampion (start 240 s).
 - slug: dob
   title: "2. SNL - 27. krog - Nafta 1903 0-0 (0-0) Roltek Dob - 1. polčas"
   source_url: "https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm"
@@ -27,11 +27,11 @@
   license: CC-BY-3.0
   attribution: "NK Nafta 1903"
   license_url: "https://creativecommons.org/licenses/by/3.0/"
-- slug: sampion
-  title: "Nafta 1903 5-0 Šampion Celje (24.02.2019) 1. polčas"
-  source_url: "https://commons.wikimedia.org/wiki/File:Nafta_1903_5-0_%C5%A0ampion_Celje_(24.02.2019)_1._pol%C4%8Das.webm"
-  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/3c/Nafta_1903_5-0_%C5%A0ampion_Celje_%2824.02.2019%29_1._pol%C4%8Das.webm/Nafta_1903_5-0_%C5%A0ampion_Celje_%2824.02.2019%29_1._pol%C4%8Das.webm.720p.vp9.webm"
-  start_s: 240
+- slug: beltinci
+  title: "2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas"
+  source_url: "https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm"
+  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/e5/2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_%282-0%29_Beltinci_-_1._pol%C4%8Das.webm/2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_%282-0%29_Beltinci_-_1._pol%C4%8Das.webm.720p.vp9.webm"
+  start_s: 2688
   duration_s: 18
   license: CC-BY-3.0
   attribution: "NK Nafta 1903"

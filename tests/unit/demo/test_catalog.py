@@ -34,13 +34,13 @@ def _write(tmp_path: Path, entries: list[dict[str, Any]]) -> Path:
 
 def test_catalog_has_four_clips_from_distinct_matches() -> None:
     clips = load_catalog(CATALOG)
-    assert [clip.slug for clip in clips] == ["dob", "ilirija", "bravo", "sampion"]
+    assert [clip.slug for clip in clips] == ["dob", "ilirija", "bravo", "beltinci"]
     assert len({clip.source_url for clip in clips}) == 4
 
 
 def test_catalog_has_the_approved_segments() -> None:
     clips = load_catalog(CATALOG)
-    assert [clip.start_s for clip in clips] == [324, 78, 1134, 240]
+    assert [clip.start_s for clip in clips] == [324, 78, 1134, 2688]
     assert [clip.duration_s for clip in clips] == [18, 18, 18, 18]
     assert all(clip.download_url.endswith(".720p.vp9.webm") for clip in clips)
     assert {clip.attribution for clip in clips} == {"NK Nafta 1903"}

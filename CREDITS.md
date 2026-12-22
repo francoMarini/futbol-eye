@@ -46,11 +46,11 @@ The public demo uses one 18 s segment of each of these four videos by NK Nafta 1
   Original source: [YouTube](https://www.youtube.com/watch?v=BbCRZu0f708).
 - `bravo`: [NK Bravo - NK Nafta 1903 2-1 - 1. polčas](https://commons.wikimedia.org/wiki/File:NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
   Original source: [YouTube](https://www.youtube.com/watch?v=MB7wPM7QOFg).
-- `sampion`: [Nafta 1903 5-0 Šampion Celje (24.02.2019) 1. polčas](https://commons.wikimedia.org/wiki/File:Nafta_1903_5-0_%C5%A0ampion_Celje_(24.02.2019)_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
-  Original source: [YouTube](https://www.youtube.com/watch?v=gFGoKRSCMqs).
+- `beltinci`: [2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas](https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
+  Original source: [YouTube](https://www.youtube.com/watch?v=326-Rb493a8).
 
 Changes that will be made to each: cut to 18 s, re-encoded, audio removed, analysis overlay
 drawn on top.
 On 2026-12-22 each YouTube page showed "Creative Commons Attribution license (reuse allowed)".
-The Commons licence review is done for `ilirija`, `bravo` and `sampion` and still pending for
-`dob`; re-check before publishing.
+The Commons licence review is done for `ilirija` and `bravo` and still pending for `dob` and
+`beltinci`; re-check before publishing.
