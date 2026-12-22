@@ -1,4 +1,4 @@
-"""Render the public demo: cut each catalogue clip from its source, analyse it, index the results.
+"""Render the public demo: check the segment of each catalogue clip, analyse it, index the results.
 
 Everything is written under the output directory: `clips/<slug>/` with what `analyze` writes and a
 `poster.jpg`, `demo.gif` from the first clip and, last, `manifest.json`.
@@ -6,9 +6,9 @@ Everything is written under the output directory: `clips/<slug>/` with what `ana
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import islice
@@ -16,10 +16,9 @@ from pathlib import Path
 
 import cv2
 
-from futbol_eye.config import Settings
-from futbol_eye.demo.catalog import SOURCE_SUFFIX, DemoClip
+from futbol_eye.config import PipelineConfig
+from futbol_eye.demo.catalog import DemoClip
 from futbol_eye.demo.manifest import Manifest, ManifestClip
-from futbol_eye.io.frame_rate import check_constant_frame_rate
 from futbol_eye.io.video import InvalidVideoError, iter_frames, probe
 from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip
 
@@ -27,12 +26,6 @@ MANIFEST_NAME = "manifest.json"
 GIF_NAME = "demo.gif"
 CLIPS_DIR = "clips"
 POSTER_NAME = "poster.jpg"
-# The segments the owner approved were cut at this size and quality.
-CUT_HEIGHT = 720
-CUT_PRESET = "veryfast"
-CUT_CRF = 18
-# How much shorter than asked a cut may be: a few frames are lost to seeking and rounding.
-CUT_TOLERANCE_S = 0.2
 POSTER_WIDTH = 640
 POSTER_JPEG_QUALITY = 85
 GIF_WIDTH = 480
@@ -59,43 +52,26 @@ def _run_ffmpeg(args: list[str], what: str) -> None:
         raise DemoRenderError(f"{what}: ffmpeg exited with code {done.returncode}: {tail}")
 
 
-def _cut(ffmpeg: str, clip: DemoClip, source: Path, out: Path, settings: Settings) -> None:
-    """Cut the clip's segment into `out` and check that all of it is there.
+def _check_segments(clips: list[DemoClip], paths: dict[str, Path]) -> None:
+    """Every segment must be there and be the file whose hash the catalogue pins."""
+    missing = [clip.slug for clip in clips if not paths[clip.slug].is_file()]
+    different = [
+        clip.slug
+        for clip in clips
+        if clip.slug not in missing and _sha256(paths[clip.slug]) != clip.sha256
+    ]
+    problems = []
+    if missing:
+        problems.append(f"no <slug>.mp4 for: {', '.join(missing)}")
+    if different:
+        problems.append(f"sha256 differs from the catalogue: {', '.join(different)}")
+    if problems:
+        raise DemoRenderError("; ".join(problems))
 
-    ffmpeg succeeds with a short or empty output when the source ends before the segment does.
-    The frame rate is checked too, as `analyze` does for its input.
-    """
-    what = f"clip {clip.slug}"
-    _run_ffmpeg(
-        [
-            ffmpeg, "-y", "-loglevel", "error",
-            "-ss", str(clip.start_s),
-            "-i", str(source),
-            "-t", str(clip.duration_s),
-            "-an",
-            "-vf", f"scale=-2:{CUT_HEIGHT}",
-            "-c:v", "libx264",
-            "-preset", CUT_PRESET,
-            "-crf", str(CUT_CRF),
-            str(out),
-        ],
-        what,
-    )  # fmt: skip
-    short = (
-        f"{what}: the cut is shorter than the {clip.duration_s:g} s asked for from second "
-        f"{clip.start_s:g}; is {source.name} a truncated download?"
-    )
-    try:
-        info = probe(out)
-        length_s = info.n_frames / info.fps
-        if length_s < clip.duration_s - CUT_TOLERANCE_S:
-            raise DemoRenderError(f"{short} (got {length_s:.2f} s)")
-    except InvalidVideoError as exc:  # no frames at all
-        raise DemoRenderError(f"{short} ({exc})") from exc
-    try:
-        check_constant_frame_rate(out, info.fps, settings.video)
-    except InvalidVideoError as exc:
-        raise DemoRenderError(f"{what}: {exc}") from exc
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def _make_gif(ffmpeg: str, video: Path, out: Path) -> None:
@@ -150,14 +126,14 @@ def render_demo(  # noqa: PLR0913, PLR0917 - the command's inputs and its two ca
     sources: Path,
     out: Path,
     build: Callable[[], PipelineComponents],
-    settings: Settings,
+    cfg: PipelineConfig,
     on_clip: Callable[[str, float], None],
 ) -> tuple[Path, Path]:
     """Render `clips` (not empty) into `out` and return the paths of the manifest and the GIF.
 
-    `sources` holds `<slug>.webm` for each clip, which may be only the first part of the full
-    video. Every source is checked and cut before `build` loads the models, and `out` is not
-    touched before that. `on_clip` receives each clip's slug and processing time.
+    `sources` holds the segment `<slug>.mp4` of each clip. All of them are checked before `build`
+    loads the models, and `out` is not touched before that. `on_clip` receives each clip's slug and
+    processing time.
 
     The components are built once: `analyze_clip` gets a new tracker for each clip, and the
     reducer is fitted anew. A manifest and a GIF left in `out` by an earlier run are removed
@@ -166,32 +142,24 @@ def render_demo(  # noqa: PLR0913, PLR0917 - the command's inputs and its two ca
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise DemoRenderError("ffmpeg was not found on PATH; install ffmpeg to render the demo")
-    paths = {clip.slug: sources / f"{clip.slug}{SOURCE_SUFFIX}" for clip in clips}
-    missing = [f"{slug} ({path})" for slug, path in paths.items() if not path.is_file()]
-    if missing:
-        raise DemoRenderError(f"source video missing for: {', '.join(missing)}")
+    paths = {clip.slug: sources / f"{clip.slug}.mp4" for clip in clips}
+    _check_segments(clips, paths)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        cuts = {clip.slug: Path(tmp) / f"{clip.slug}.mp4" for clip in clips}
-        for clip in clips:
-            _cut(ffmpeg, clip, paths[clip.slug], cuts[clip.slug], settings)
-        components = build()
-        out.mkdir(parents=True, exist_ok=True)
-        manifest_path = out / MANIFEST_NAME
-        gif = out / GIF_NAME
-        for stale in (manifest_path, gif):
-            stale.unlink(missing_ok=True)
-        results: list[ClipResult] = []
-        for clip in clips:
-            try:
-                result = analyze_clip(
-                    cuts[clip.slug], out / CLIPS_DIR / clip.slug, components, settings.pipeline
-                )
-                _write_poster(result.annotated)
-            except InvalidVideoError as exc:
-                raise DemoRenderError(f"clip {clip.slug}: {exc}") from exc
-            results.append(result)
-            on_clip(clip.slug, result.processing_seconds)
+    components = build()
+    out.mkdir(parents=True, exist_ok=True)
+    manifest_path = out / MANIFEST_NAME
+    gif = out / GIF_NAME
+    for stale in (manifest_path, gif):
+        stale.unlink(missing_ok=True)
+    results: list[ClipResult] = []
+    for clip in clips:
+        try:
+            result = analyze_clip(paths[clip.slug], out / CLIPS_DIR / clip.slug, components, cfg)
+            _write_poster(result.annotated)
+        except InvalidVideoError as exc:
+            raise DemoRenderError(f"clip {clip.slug}: {exc}") from exc
+        results.append(result)
+        on_clip(clip.slug, result.processing_seconds)
 
     _make_gif(ffmpeg, results[0].annotated, gif)
     manifest = Manifest(

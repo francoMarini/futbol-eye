@@ -1,4 +1,4 @@
-"""The public demo: its licensed source clips."""
+"""The public demo: its licensed clips."""
 
 from futbol_eye.demo.catalog import DemoClip, load_catalog
 

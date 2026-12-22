@@ -15,6 +15,7 @@ permissions:
 
 env:
   IMAGE_NAME: ghcr.io/francomarini/futbol-eye
+  CLIPS_RELEASE: demo-clips-v1
 
 jobs:
   render:
@@ -45,16 +46,16 @@ jobs:
         with:
           image: ${{ env.IMAGE }}
       # The container runs as uid 1000, which is not the runner's user.
-      - name: Output folders
-        run: sudo install -d -o 1000 -g 1000 "$RUNNER_TEMP/sources" "$RUNNER_TEMP/rendered"
-      - name: Download the sources
-        timeout-minutes: 30
+      - name: Output folder
+        run: sudo install -d -o 1000 -g 1000 "$RUNNER_TEMP/rendered"
+      # render-demo checks the files against the sha256 in the catalogue.
+      - name: Download the segments
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          docker run --rm \
-            --volume "$PWD/demo/clips.yaml:/demo/clips.yaml:ro" \
-            --volume "$RUNNER_TEMP/sources:/demo/sources" \
-            "$IMAGE" \
-            futbol-eye fetch-demo-sources --catalog /demo/clips.yaml --out /demo/sources
+          gh release download "$CLIPS_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "*.mp4" --dir "$RUNNER_TEMP/sources"
       - name: Render the clips
         timeout-minutes: 75
         run: |

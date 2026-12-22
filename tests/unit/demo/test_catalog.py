@@ -1,6 +1,5 @@
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
 import pytest
 import yaml
@@ -17,10 +16,9 @@ def _entry(**overrides: Any) -> dict[str, Any]:
         "title": "A match",
         "match": "One v Two",
         "source_url": "https://commons.wikimedia.org/wiki/File:A.webm",
-        "download_url": "https://upload.wikimedia.org/a.720p.vp9.webm",
+        "sha256": "0123456789abcdef" * 4,
         "start_s": 324,
         "duration_s": 18,
-        "source_duration_s": 2778,
         "license": "CC-BY-3.0",
         "attribution": "NK Nafta 1903",
         "license_url": "https://creativecommons.org/licenses/by/3.0/",
@@ -53,17 +51,9 @@ def test_catalog_has_the_approved_segments() -> None:
     clips = load_catalog(CATALOG)
     assert [clip.start_s for clip in clips] == [324, 78, 1134, 2688]
     assert [clip.duration_s for clip in clips] == [18, 18, 18, 18]
-    assert [clip.source_duration_s for clip in clips] == [2778, 2716, 2717, 2778]
-    assert all(clip.download_url.endswith(".720p.vp9.webm") for clip in clips)
+    assert [clip.sha256[:8] for clip in clips] == ["fbd7b1f2", "2298e2ee", "0b21171d", "25bea5a6"]
     assert {clip.attribution for clip in clips} == {"NK Nafta 1903"}
     assert {clip.license_url for clip in clips} == {"https://creativecommons.org/licenses/by/3.0/"}
-
-
-def test_each_download_url_is_the_file_of_its_source_page() -> None:
-    for clip in load_catalog(CATALOG):
-        filename = unquote(clip.source_url).partition("File:")[2]
-        assert filename, clip.slug
-        assert filename in unquote(clip.download_url), clip.slug
 
 
 @pytest.mark.parametrize("duration_s", [15, 20])
@@ -83,22 +73,10 @@ def test_bad_start_is_rejected(start_s: float) -> None:
         DemoClip.model_validate(_entry(start_s=start_s))
 
 
-def test_a_segment_may_end_with_its_source() -> None:
-    clip = DemoClip.model_validate(_entry(source_duration_s=342))
-    assert clip.start_s + clip.duration_s == clip.source_duration_s
-
-
-@pytest.mark.parametrize("source_duration_s", [341.9, 0, -1, float("nan"), float("inf"), None])
-def test_a_segment_outside_its_source_is_rejected(source_duration_s: float | None) -> None:
-    with pytest.raises(ValidationError, match="source_duration_s"):
-        DemoClip.model_validate(_entry(source_duration_s=source_duration_s))
-
-
-def test_the_source_duration_is_required() -> None:
-    entry = _entry()
-    del entry["source_duration_s"]
-    with pytest.raises(ValidationError, match="source_duration_s"):
-        DemoClip.model_validate(entry)
+@pytest.mark.parametrize("sha256", ["", "a" * 63, "a" * 65, "A" * 64, "g" * 64, "a" * 64 + "\n"])
+def test_bad_sha256_is_rejected(sha256: str) -> None:
+    with pytest.raises(ValidationError, match="sha256"):
+        DemoClip.model_validate(_entry(sha256=sha256))
 
 
 @pytest.mark.parametrize("license_id", ["CC-BY-SA-3.0", "CC-BY-4.0", "CC0-1.0", ""])
@@ -115,7 +93,7 @@ def test_slug_that_is_unsafe_as_a_directory_name_is_rejected(slug: str) -> None:
         DemoClip.model_validate(_entry(slug=slug))
 
 
-@pytest.mark.parametrize("field", ["source_url", "download_url", "license_url"])
+@pytest.mark.parametrize("field", ["source_url", "license_url"])
 @pytest.mark.parametrize("url", ["", "http://example.org/a", "file:///etc/passwd", "a.webm"])
 def test_urls_must_be_https(field: str, url: str) -> None:
     with pytest.raises(ValidationError, match=field):

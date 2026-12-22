@@ -1366,7 +1366,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 **Interfaces:**
 - Produces:
-  - `class DemoClip(BaseModel)`: `slug`, `title`, `source_url`, `download_url`,
+  - `class DemoClip(BaseModel)`: `slug`, `title`, `source_url`, `sha256` (of the segment file),
     `start_s: float`, `duration_s: float` (15–20), `license: Literal["CC-BY-3.0"]`,
     `attribution: str`, `license_url`.
   - `def load_catalog(path: Path) -> list[DemoClip]`.
@@ -1396,11 +1396,12 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
     `video`, `stats`, `processing_seconds`.
   - `class Manifest(BaseModel)`: `clips: list[ManifestClip]`, `generated_at`, `models`.
   - CLI `futbol-eye render-demo --catalog demo/clips.yaml --out build/space --sources DIR`. It
-    analyses each clip, writes `manifest.json`, and produces `demo.gif` (ffmpeg palettegen,
-    480 px wide, ~8 s, from the first clip).
+    checks every `DIR/<slug>.mp4` against its `sha256` before any model loads, analyses each clip,
+    writes `manifest.json`, and produces `demo.gif` (ffmpeg palettegen, 480 px wide, ~8 s, from the
+    first clip).
 - [ ] **Step 1: Write failing tests:**
   - `test_render_writes_manifest_and_assets`;
-  - `test_render_fails_when_a_source_is_missing` (the message names the clip);
+  - `test_render_names_every_clip_that_is_missing_or_different`;
   - `test_manifest_round_trip`.
 - [ ] **Step 2: Implement**, then run the tests to make sure they pass.
 - [ ] **Step 3: Commit.** Message `feat(demo): render-demo command`.
@@ -1459,8 +1460,8 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
     - free disk;
     - pull `ghcr.io/francomarini/futbol-eye:sha-<short>` of the commit it runs on, so that the image,
       the catalogue and the page match;
-    - download the sources in bounded byte ranges, one at a time and paced below the limit that
-      Wikimedia sends in `x-ratelimit-limit`. Unbounded requests from runners got HTTP 429;
+    - download the four segments from the pre-release `demo-clips-v1` of this repository with
+      `gh release download`;
     - run `futbol-eye render-demo` inside the container, and write the time per clip to the step
       summary;
     - upload the site, `space/` plus the rendered assets, as the artifact `demo-site`, and
@@ -1478,10 +1479,11 @@ reader to the list of known errors in the README.
 - [ ] When the Docker workflow has pushed the image of the commit, run
       `gh workflow run render-demo.yml`. Read the processing time per clip (target ≤ 600 s).
 - [ ] **GATE/OWNER:** look at every rendered clip (teams, tracks, ball) and swap in an alternate
-      where one is poor.
+      where one is poor. A new segment goes in a new clips release, with its `sha256` in
+      `demo/clips.yaml`.
 - [ ] **After Task 43:** check the Commons licence review of `dob` and `beltinci` again, and that
       their YouTube pages still show the CC licence, as `CREDITS.md` asks. Update `CREDITS.md`: the
-      review status, and "Changes that will be made" to the past tense.
+      review status, and that the analysis overlay is drawn on top.
 - [ ] Publish with `gh workflow run render-demo.yml -f publish_run=<id of the render run>`. Render
       again first if the artifact has expired (14 days) or if the clips or the page have changed.
 - [ ] Verify that the Space loads, plays all 4 clips and shows the attributions. Take a screenshot.

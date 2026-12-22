@@ -38,7 +38,9 @@
 
 The public demo uses one 18 s segment of each of these four videos by NK Nafta 1903, licensed
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The list, with start times, is in
-`demo/clips.yaml`. Attribution: "NK Nafta 1903".
+`demo/clips.yaml`. The segments are published as assets of the pre-release
+[`demo-clips-v1`](https://github.com/francoMarini/futbol-eye/releases/tag/demo-clips-v1) of this
+repository. Attribution: "NK Nafta 1903".
 
 - `dob`: [2. SNL - 27. krog - Nafta 1903 0-0 (0-0) Roltek Dob - 1. polčas](https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
   Original source: [YouTube](https://www.youtube.com/watch?v=xZF-EBKvzBc).
@@ -49,8 +51,8 @@ The public demo uses one 18 s segment of each of these four videos by NK Nafta 1
 - `beltinci`: [2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas](https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
   Original source: [YouTube](https://www.youtube.com/watch?v=326-Rb493a8).
 
-Changes that will be made to each: cut to 18 s, re-encoded, audio removed, analysis overlay
-drawn on top.
+Changes made to each published segment: cut to 18 s from the 720p version on Commons, re-encoded
+with x264 (CRF 18), audio removed. In the demo, the analysis overlay will also be drawn on top.
 On 2026-12-22 each YouTube page showed "Creative Commons Attribution license (reuse allowed)".
 The Commons licence review is done for `ilirija` and `bravo` and still pending for `dob` and
-`beltinci`; re-check before publishing.
+`beltinci`; re-check before publishing the demo.

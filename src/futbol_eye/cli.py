@@ -1,7 +1,6 @@
-"""Command line interface: version, analyze, the demo, service and training commands.
+"""Command line interface: version, analyze, render-demo, service and training commands.
 
-The demo commands are fetch-demo-sources and render-demo; the training commands are train,
-evaluate and publish.
+The training commands are train, evaluate and publish.
 """
 
 import os
@@ -300,44 +299,16 @@ def _load_catalog(path: Path) -> "list[DemoClip]":
 
 
 @app.command()
-def fetch_demo_sources(
-    out: Annotated[Path, typer.Option("--out", help="Folder for one <slug>.webm per clip.")],
-    catalog: CatalogOpt = DEFAULT_CATALOG,
-) -> None:
-    """Download the sources that render-demo cuts the clips from.
-
-    Only the first part of each video is fetched, up to a margin after the clip, in ranges with a
-    pause between requests. The first refusal of the server stops the command.
-    """
-    clips = _load_catalog(catalog)
-    try:
-        from futbol_eye.demo.sources import (  # noqa: PLC0415 - lazy: ml extra
-            SourceFetchError,
-            fetch_sources,
-        )
-    except ModuleNotFoundError as exc:
-        _fail(f"{exc}. {ML_EXTRA_HINT}")
-
-    def report(slug: str, written: int, size: int) -> None:
-        typer.echo(f"{slug}: {written} of {size} bytes")
-
-    try:
-        fetch_sources(clips, out.resolve(), report)
-    except (SourceFetchError, OSError) as exc:
-        _fail(str(exc))
-
-
-@app.command()
 def render_demo(
     out: Annotated[Path, typer.Option("--out", help="Folder of the static demo.")],
     sources: Annotated[
-        Path, typer.Option("--sources", help="Folder with one <slug>.webm per clip.")
+        Path, typer.Option("--sources", help="Folder with one <slug>.mp4 per clip.")
     ],
     catalog: CatalogOpt = DEFAULT_CATALOG,
 ) -> None:
-    """Cut and analyse every clip of the catalogue, then write manifest.json and demo.gif.
+    """Analyse every clip of the catalogue, then write manifest.json and demo.gif.
 
-    Every source must be present; all clips are cut and checked before any model is loaded. The
+    Before any model is loaded, every segment must be present and match its sha256. The
     manifest is written last, so it exists only when every clip succeeded.
     """
     out = out.resolve()
@@ -346,7 +317,6 @@ def render_demo(
 
     from futbol_eye.demo.render import DemoRenderError  # noqa: PLC0415 - lazy: video backend
     from futbol_eye.demo.render import render_demo as render  # noqa: PLC0415 - lazy: video backend
-    from futbol_eye.io.frame_rate import FfprobeMissingError  # noqa: PLC0415 - lazy: video backend
 
     clips = _load_catalog(catalog)
     settings = _settings()
@@ -360,10 +330,10 @@ def render_demo(
             sources.resolve(),
             out,
             lambda: _build_components(settings),
-            settings,
+            settings.pipeline,
             report,
         )
-    except (DemoRenderError, FfprobeMissingError) as exc:
+    except DemoRenderError as exc:
         _fail(str(exc))
     for path in written:
         typer.echo(str(path))

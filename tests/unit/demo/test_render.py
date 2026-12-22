@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -18,7 +19,6 @@ from futbol_eye import components
 from futbol_eye.cli import app
 from futbol_eye.demo import render
 from futbol_eye.demo.manifest import Manifest, ManifestClip
-from futbol_eye.io.frame_rate import VariableFrameRateError
 from futbol_eye.io.video import InvalidVideoError
 from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pipeline import ClipResult
@@ -36,10 +36,9 @@ def _entry(slug: str, **over: Any) -> dict[str, Any]:
         "title": f"Title {slug}",
         "match": f"Match {slug}",
         "source_url": f"https://example.org/{slug}",
-        "download_url": f"https://example.org/{slug}.webm",
+        "sha256": hashlib.sha256(slug.encode()).hexdigest(),
         "start_s": 3,
         "duration_s": CLIP_S,
-        "source_duration_s": 60,
         "license": "CC-BY-3.0",
         "attribution": "NK Nafta 1903",
         "license_url": "https://creativecommons.org/licenses/by/3.0/",
@@ -61,7 +60,7 @@ class _Env:
         self.catalog = tmp_path / "clips.yaml"
         self.write_catalog([_entry("one"), _entry("two")])
         for slug in SECONDS:
-            (self.sources / f"{slug}.webm").write_bytes(b"webm")
+            (self.sources / f"{slug}.mp4").write_bytes(slug.encode())
         self.built = 0
         self.analyzed: list[tuple[Path, Path, Any]] = []
         self.ffmpeg_log = tmp_path / "ffmpeg.log"
@@ -94,17 +93,15 @@ def _video(path: Path, seconds: float) -> Path:
     return path
 
 
-def _fake_ffmpeg(env: _Env, monkeypatch: pytest.MonkeyPatch, *, cut_s: float = CLIP_S) -> None:
-    """An `ffmpeg` on PATH that logs its arguments and "cuts" a ready video of `cut_s` s."""
-    made = _video(env.root / "made.avi", cut_s)
+def _fake_ffmpeg(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An `ffmpeg` on PATH that logs its arguments and writes its output file."""
     bin_dir = env.root / "bin"
     bin_dir.mkdir(exist_ok=True)
     exe = bin_dir / "ffmpeg"
     exe.write_text(
         "#!/bin/sh\n"
         f'{{ printf "%s\\n" "$@"; echo --end--; }} >> "{env.ffmpeg_log}"\n'
-        "for last; do :; done\n"
-        f'cp "{made}" "$last"\n'
+        'for last; do :; done\necho made > "$last"\n'
     )
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/bin{os.pathsep}/usr/bin")
@@ -132,7 +129,6 @@ def _fake_pipeline(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(components, "build_components", build)
     monkeypatch.setattr(render, "analyze_clip", analyze)
-    monkeypatch.setattr(render, "check_constant_frame_rate", lambda *_: None)
 
 
 @pytest.fixture
@@ -200,20 +196,16 @@ def test_render_writes_manifest_and_assets(env: _Env) -> None:
         out / "clips" / "one",
         out / "clips" / "two",
     ]
-    assert not env.analyzed[0][0].exists()  # the cuts are temporary
+    assert [video for video, _, _ in env.analyzed] == [
+        env.sources.resolve() / "one.mp4",
+        env.sources.resolve() / "two.mp4",
+    ]
 
 
-def test_render_cuts_with_the_approved_arguments_and_makes_the_gif(env: _Env) -> None:
+def test_render_makes_the_gif_from_the_first_clip(env: _Env) -> None:
     assert env.invoke().exit_code == 0
 
-    cut, _, gif = env.ffmpeg_calls()
-    source = str(env.sources.resolve() / "one.webm")
-    assert cut == [
-        "-y", "-loglevel", "error",
-        "-ss", "3.0", "-i", source, "-t", "15.0",
-        "-an", "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-        str(env.analyzed[0][0]),
-    ]  # fmt: skip
+    (gif,) = env.ffmpeg_calls()
     assert gif[gif.index("-t") + 1] == "8"
     assert gif.index("-t") < gif.index("-i")
     assert gif[gif.index("-i") + 1] == str(env.out.resolve() / "clips" / "one" / "annotated.mp4")
@@ -261,42 +253,20 @@ def test_render_fails_when_the_weights_cannot_be_downloaded(
     assert not env.out.exists()
 
 
-def test_render_fails_when_a_source_is_missing(env: _Env) -> None:
-    env.write_catalog([_entry("one"), _entry("two"), _entry("three")])
-    (env.sources / "two.webm").unlink()
+def test_render_names_every_clip_that_is_missing_or_different(env: _Env) -> None:
+    env.write_catalog([_entry(slug) for slug in ("one", "two", "three", "four")])
+    (env.sources / "two.mp4").write_bytes(b"other")
+    (env.sources / "four.mp4").mkdir()
 
     result = env.invoke()
 
     assert result.exit_code == 2
-    assert "two" in result.output
-    assert "three" in result.output
+    assert (
+        "no <slug>.mp4 for: three, four; sha256 differs from the catalogue: two\n" in result.output
+    )
     assert env.built == 0
     assert env.ffmpeg_calls() == []
     assert not env.out.exists()
-
-
-@pytest.mark.parametrize("cut_s", [0, CLIP_S - 2])
-def test_render_fails_on_a_short_cut(
-    env: _Env, monkeypatch: pytest.MonkeyPatch, cut_s: float
-) -> None:
-    _fake_ffmpeg(env, monkeypatch, cut_s=cut_s)
-
-    result = env.invoke()
-
-    assert result.exit_code == 2
-    assert "error: clip one:" in result.output
-    assert env.built == 0
-    assert not env.out.exists()
-
-
-def test_render_fails_when_ffmpeg_fails(env: _Env) -> None:
-    (env.root / "bin" / "ffmpeg").write_text("#!/bin/sh\necho 'bad input' >&2\nexit 1\n")
-
-    result = env.invoke()
-
-    assert result.exit_code == 2
-    assert "clip one" in result.output
-    assert "bad input" in result.output
 
 
 def test_render_fails_without_ffmpeg(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -306,21 +276,6 @@ def test_render_fails_without_ffmpeg(env: _Env, monkeypatch: pytest.MonkeyPatch)
 
     assert result.exit_code == 2
     assert "ffmpeg was not found" in result.output
-    assert env.built == 0
-
-
-def test_render_rejects_a_variable_frame_rate_before_building(
-    env: _Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail(*_: Any) -> None:
-        raise VariableFrameRateError("variable frame rate")
-
-    monkeypatch.setattr(render, "check_constant_frame_rate", fail)
-
-    result = env.invoke()
-
-    assert result.exit_code == 2
-    assert "clip one: variable frame rate" in result.output
     assert env.built == 0
 
 
@@ -348,28 +303,25 @@ def test_render_leaves_no_manifest_when_a_clip_fails(
 
 def test_render_leaves_no_manifest_when_the_gif_fails(env: _Env) -> None:
     assert env.invoke().exit_code == 0
-    ffmpeg = env.root / "bin" / "ffmpeg"
-    script = ffmpeg.read_text()
-    ffmpeg.write_text(
-        script.replace("#!/bin/sh\n", '#!/bin/sh\ncase "$*" in *palettegen*) exit 1;; esac\n')
-    )
+    (env.root / "bin" / "ffmpeg").write_text("#!/bin/sh\necho 'bad input' >&2\nexit 1\n")
 
     result = env.invoke()
 
     assert result.exit_code == 2
     assert "demo GIF" in result.output
+    assert "bad input" in result.output
     assert not (env.out / "manifest.json").exists()
     assert not (env.out / "demo.gif").exists()
 
 
-@pytest.mark.parametrize("stage", ["cut", "models"])
+@pytest.mark.parametrize("stage", ["sources", "models"])
 def test_render_keeps_the_earlier_demo_when_it_fails_before_the_first_analysis(
     env: _Env, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     assert env.invoke().exit_code == 0
     earlier = (env.out / "manifest.json").read_bytes()
-    if stage == "cut":
-        _fake_ffmpeg(env, monkeypatch, cut_s=CLIP_S - 2)
+    if stage == "sources":
+        (env.sources / "two.mp4").write_bytes(b"other")
     else:
 
         def fail(_settings: Any) -> None:
@@ -448,15 +400,6 @@ def _require_ffmpeg() -> None:
         pytest.skip("ffmpeg/ffprobe not installed")
 
 
-def _webm(path: Path, seconds: int) -> None:
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-         "-i", f"testsrc=size=160x90:rate=30:duration={seconds}",
-         "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", str(path)],
-        check=True,
-    )  # fmt: skip
-
-
 def _probe(path: Path) -> dict[str, Any]:
     done = subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-show_entries",
@@ -469,54 +412,22 @@ def _probe(path: Path) -> dict[str, Any]:
     return data
 
 
-def _real_setup(env: _Env, monkeypatch: pytest.MonkeyPatch, source_s: int) -> list[dict[str, Any]]:
-    """Real ffmpeg and frame rate check; the fake analysis copies the cut it is given."""
+def test_render_makes_the_gif_with_real_ffmpeg(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()
     _require_ffmpeg()
-    check = render.check_constant_frame_rate
     _fake_pipeline(env, monkeypatch)
-    monkeypatch.setattr(render, "check_constant_frame_rate", check)
-    fake = render.analyze_clip
-    cuts: list[dict[str, Any]] = []
-
-    def analyze(video: Path, out_dir: Path, comps: Any, cfg: Any) -> ClipResult:
-        cuts.append(_probe(video))
-        result = fake(video, out_dir, comps, cfg)
-        shutil.copy(video, result.annotated)
-        return result
-
-    monkeypatch.setattr(render, "analyze_clip", analyze)
-    env.write_catalog([_entry("one", start_s=1)])
-    _webm(env.sources / "one.webm", source_s)
-    return cuts
-
-
-def test_render_cuts_and_makes_the_gif_with_real_ffmpeg(
-    env: _Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cuts = _real_setup(env, monkeypatch, CLIP_S + 2)
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"testsrc=size=1280x720:rate=30:duration={CLIP_S}", str(env.annotated)],
+        check=True,
+    )  # fmt: skip
 
     result = env.invoke()
 
     assert result.exit_code == 0, result.output
-    (stream,) = cuts[0]["streams"]  # no audio
-    assert (stream["codec_name"], stream["width"], stream["height"]) == ("h264", 1280, 720)
-    assert float(cuts[0]["format"]["duration"]) == pytest.approx(CLIP_S, abs=0.2)
     gif = _probe(env.out / "demo.gif")
     (stream,) = gif["streams"]
     assert (stream["codec_name"], stream["width"], stream["height"]) == ("gif", 480, 270)
     assert int(stream["nb_read_frames"]) == pytest.approx(80, abs=2)
     assert float(gif["format"]["duration"]) == pytest.approx(8, abs=0.3)
     assert b"NETSCAPE2.0" in (env.out / "demo.gif").read_bytes()  # loops
-
-
-def test_render_rejects_a_truncated_source_with_real_ffmpeg(
-    env: _Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _real_setup(env, monkeypatch, 10)
-
-    result = env.invoke()
-
-    assert result.exit_code == 2
-    assert "clip one" in result.output
-    assert env.built == 0

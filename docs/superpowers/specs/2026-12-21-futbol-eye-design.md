@@ -127,8 +127,9 @@ conditions:
 - **Selection:** before final selection the builder looks at each candidate (Commons
   pages, preview frames) to confirm a broadcast-like elevated wide camera. The owner approves
   the final segment list.
-- **What gets republished:** only the annotated outputs and the trimmed segments. Raw source
-  videos are downloaded at render time by the `render-demo` workflow and are not committed.
+- **What gets republished:** only the annotated outputs and the trimmed segments. The
+  segments are assets of the pre-release `demo-clips-v1` of the repository, and `demo/clips.yaml`
+  pins their sha256. The full source videos are neither committed nor downloaded by a workflow.
 - **Credits:** each clip's licence URL and attribution string go in `CREDITS.md` and appear
   under each clip in the Space.
 - **Excluded:** CC BY-SA sources (to avoid share-alike on outputs), DFL and SoccerNet footage
@@ -200,7 +201,7 @@ futbol-eye/
 ├── src/futbol_eye/
 │   ├── config.py            # pydantic-settings, all thresholds
 │   ├── logging.py           # structlog JSON setup
-│   ├── cli.py               # Typer: analyze, train, evaluate, publish, fetch-demo-sources, render-demo
+│   ├── cli.py               # Typer: analyze, train, evaluate, publish, render-demo
 │   ├── domain/              # typed dataclasses: Detection, Track, FrameResult, ClipStats…
 │   ├── detection/           # Detector protocol + Ultralytics adapter
 │   ├── tracking/            # Tracker protocol + trackers.ByteTrackTracker adapter
@@ -496,7 +497,7 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
 | `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate), `test-py313` (the same tests on Python 3.13, which Colab runs, without the gate), `space` (Playwright smoke test of the demo page in Chromium) | Core deps only, plus Playwright in `space`. A badge per job |
 | `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge` and `:sha-<short>`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
 | `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector, with the pitch model disabled as by default; only the integration tests load the pitch weights |
-| `render-demo.yml` (`workflow_dispatch`) | Download sources, cut segments, run the pipeline in the image of the same commit, generate the GIF and keep the site as an artifact. A second run with `publish_run` uploads that artifact to the Space | What is published is what the owner looked at. `HF_TOKEN` reaches only the upload step. Records the processing time per clip |
+| `render-demo.yml` (`workflow_dispatch`) | Download the pinned segments from the pre-release `demo-clips-v1`, run the pipeline in the image of the same commit, generate the GIF and keep the site as an artifact. A second run with `publish_run` uploads that artifact to the Space | What is published is what the owner looked at. `HF_TOKEN` reaches only the upload step. Records the processing time per clip |
 | `release.yml` (tags) | Publish the versioned image | — |
 | Dependabot | uv, GitHub Actions, Docker, weekly | — |
 
