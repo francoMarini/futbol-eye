@@ -69,7 +69,6 @@ This plan argues from it and does not repeat its rationale.
   | crops per track | 5 |
   | KMeans teams | 2 |
   | job TTL | 24 h |
-  | reliable-homography demo gate | 0.60 |
   | perf target | ≤ 600 s for 20 s at 720p on 4 vCPU |
   | coverage gate | 90 % line + branch |
 
@@ -102,7 +101,7 @@ This plan argues from it and does not repeat its rationale.
    a variable frame rate is rejected with 422 and a clear message, never by a crash. Test:
    Task 29 `test_rejects_zero_fps`.
 2. **No players or no ball in the whole clip.** The pipeline completes with empty stats, an
-   empty possession table and an empty ball trail. No `ZeroDivisionError` and no NaN in the
+   empty possession table and no ball marker. No `ZeroDivisionError` and no NaN in the
    JSON. Test: Task 26 `test_clip_without_detections_completes`.
 3. **Fewer tracks than clusters, or identical kits.** With 0–1 tracks, or all crops identical,
    the team clusterer neither crashes nor raises inside KMeans. Every track gets team `0` and
@@ -461,31 +460,30 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   `tests/unit/ball/test_recovery.py`
 
 **Interfaces:**
-- Consumes: `Detections`, and `BallConfig` (`max_gap_s=1.0`, `max_speed_kmh`,
-  `max_jump_frame_diag_fraction`).
+- Consumes: `Detections`, and `BallConfig` (`max_gap_s=1.0` and the path costs and limits).
 - Produces:
   - `@dataclass(frozen=True) class BallTrack`: `image_xy: FloatArray` (T, 2, NaN where
     missing), `pitch_xy: FloatArray` (T, 2, NaN), `interpolated: NDArray[np.bool_]` (T,).
-  - `def select_ball(dets: Detections) -> FloatArray | None` (the centre of the
-    highest-confidence ball).
-  - `def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallConfig) ->
-    BallTrack`. Pitch-space speed is used where available, otherwise an image-space jump
-    threshold.
+  - `def ball_candidates(dets: Detections) -> BallCandidates` (centre and confidence of every
+    ball box).
+  - `def choose_ball_path(frames: Sequence[BallCandidates], fps, frame_diag, cfg, breaks) ->
+    BallPath` (at most one candidate per frame: the best-scoring path over each shot, and the
+    frames where it starts again elsewhere).
   - `def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack`.
 
 - [ ] **Step 1: Write failing tests:**
-  - `test_select_ball_picks_highest_confidence`;
-  - `test_select_ball_none_without_ball`;
+  - `test_smooth_path_beats_more_confident_boxes_elsewhere`;
+  - `test_no_link_crosses_a_cut`;
   - `test_short_gap_filled_linearly_and_flagged` (10 missing frames at 25 fps; the midpoint is
     exact and `interpolated` is True only there);
   - `test_gap_longer_than_max_stays_empty` (30 frames);
   - `test_leading_and_trailing_gaps_not_extrapolated`;
-  - `test_outlier_jump_removed` (one frame 40 m away at 25 fps becomes NaN);
+  - `test_lone_far_box_is_skipped_and_the_path_goes_on`;
   - hypothesis `test_interpolated_points_lie_between_endpoints`.
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement** with vectorised numpy, never extrapolating.
 - [ ] **Step 4: Run them to make sure they pass.**
-- [ ] **Step 5: Commit.** Message `feat(ball): select, de-outlier and interpolate ball positions`.
+- [ ] **Step 5: Commit.** Message `feat(ball): choose the ball path and interpolate gaps`.
 
 ### Task 9: Kinematics (speed and distance)
 
@@ -641,19 +639,19 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 **Interfaces:**
 - Consumes: `Tracks`, `BallTrack`, `PitchModel`, `ClipStats`, and `RenderConfig` (colours,
-  trail length, label font scale, possession bar height as a fraction of the frame height).
+  label font scale, possession bar height as a fraction of the frame height).
 - Produces:
-  - `palette.TEAM_COLORS: tuple[BGR, BGR]`, `REFEREE_COLOR`, `BALL_COLOR` (a shared palette;
-    the Space CSS reuses its hex values).
+  - `palette.team_colors(kits, cfg) -> TeamColors` (display colours of teams 0 and 1 from their
+    kit colours; the Space reads them as hex from `StatsDoc.team_colors`).
   - `def draw_frame(frame: NDArray[np.uint8], tracks: Tracks, teams: Mapping[int, int],
-    speeds_kmh: Mapping[int, float], ball_trail: FloatArray, trail_interpolated:
-    NDArray[np.bool_], possession: Mapping[int, float], cfg: RenderConfig) ->
-    NDArray[np.uint8]`. It uses supervision annotators where they fit and returns a new array.
+    speeds_kmh: Mapping[int, float], ball_xy: FloatArray, ball_interpolated: bool,
+    owner_id: int | None, possession: Mapping[int, float], team_colors: TeamColors,
+    cfg: RenderConfig) -> NDArray[np.uint8]`. It uses supervision annotators where they fit and returns a new array.
   - `class H264Writer`: a context manager with `__init__(path: Path, fps: float, size:
     tuple[int, int])` and `write(frame)`. It pipes raw BGR into
     `ffmpeg -c:v libx264 -pix_fmt yuv420p -movflags +faststart`.
   - pydantic models, with `SCHEMA_VERSION = "1"`:
-    - `RadarDoc`: `schema_version`, `fps`, `pitch {length_m, width_m}`, `frames:
+    - `RadarDoc`: `schema_version`, `fps`, `pitch {length_m, width_m}`, `team_colors`, `frames:
       list[RadarFrame]`;
     - `RadarFrame`: `t`, `status`, `camera_polygon | None`, `players: list[RadarPlayer]`,
       `ball: RadarBall | None`;
@@ -661,7 +659,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
     - `RadarBall`: `x`, `y`, `interpolated`;
     - `StatsDoc`: `schema_version`, `clip {duration_s, fps, width, height}`,
       `models {detector, pitch, siglip}`, `pipeline_version`, `tracks`, `possession`,
-      `processing_seconds`.
+      `team_colors`, `processing_seconds`.
   - `def write_heatmap_png(heatmaps: Mapping[int, FloatArray], pitch: PitchModel, path: Path)
     -> None` (OpenCV only, no matplotlib).
 
@@ -1330,6 +1328,35 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 ## Milestone 7: Demo (`m7-demo`)
 
+> **Amended on 2026-12-22 (owner decision, ADR 0012).** The pitch model failed the go/no-go check on
+> 19 matches, so it is off by default and the demo has no radar. The tasks below replace the original
+> ones.
+
+### Task 36c: Pitch model off by default
+
+**Files:**
+- Modify: `src/futbol_eye/config.py`, `src/futbol_eye/models/registry.py`,
+  `src/futbol_eye/components.py`, `src/futbol_eye/pipeline/{run,types,outputs}.py`,
+  `src/futbol_eye/cli.py`, the tests, `.env.example`, ADR 0008
+
+**Interfaces:**
+- Produces:
+  - `ModelsConfig.pitch_enabled: bool = False`;
+  - `ResolvedModels.pitch` is `None` when it is off, and nothing is downloaded for it;
+  - `ClipResult.radar: Path | None`, `ClipResult.heatmap: Path | None` and
+    `ClipResult.reliable_homography_share: float | None`, all `None` when it is off;
+  - `PipelineConfig.demo_min_reliable_share` is removed.
+- [ ] **Step 1: Write failing tests:**
+  - `test_pitch_model_is_off_by_default`;
+  - `test_disabled_pitch_is_not_downloaded`;
+  - `test_analysis_without_pitch_writes_no_radar_or_heatmap`;
+  - `test_analysis_with_pitch_writes_all_artifacts`;
+  - `test_annotated_video_has_no_speed_label_without_pitch`;
+  - an API test: a finished job without the pitch model lists exactly `annotated.mp4` and
+    `stats.json`, and asking for `radar.json` gives 404.
+- [ ] **Step 2: Implement**, then adapt the e2e test to the two artifacts.
+- [ ] **Step 3: Commit.** Message `feat(pipeline): make the pitch model optional and off by default`.
+
 ### Task 37: Clip catalogue
 
 **Files:**
@@ -1339,25 +1366,23 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 **Interfaces:**
 - Produces:
-  - `class DemoClip(BaseModel)`: `slug`, `title`, `source_url`, `download_url`,
-    `start_s: float`, `duration_s: float` (15–20), `license: Literal["CC-BY-3.0",
-    "Public-Domain"]`, `attribution: str`, `license_url`, `disclaimer: str | None`.
+  - `class DemoClip(BaseModel)`: `slug`, `title`, `source_url`, `sha256` (of the segment file),
+    `start_s: float`, `duration_s: float` (15–20), `license: Literal["CC-BY-3.0"]`,
+    `attribution: str`, `license_url`.
   - `def load_catalog(path: Path) -> list[DemoClip]`.
 - [ ] **Step 1: Write failing tests:**
-  - `test_catalog_has_four_clips` (3 Nafta from distinct matches + 1 DVIDS);
+  - `test_catalog_has_four_clips_from_distinct_matches`;
   - `test_durations_between_15_and_20`;
   - `test_licenses_allowed_only`;
-  - `test_dvids_has_disclaimer`;
-  - `test_alternates_listed` (≥ 2 alternates, `alternate: true`, used by the gate).
-- [ ] **Step 2: Research and propose segments.** Open the Commons and DVIDS pages in the
-      browser and inspect the preview frames (no downloads). Propose 4 primary segments and
-      2+ alternates, with timestamps and why each one shows visible pitch markings.
-- [ ] **Step 3: GATE/OWNER:** approve the segment list. Re-verify that the Commons licence
-      review status and the YouTube CC flag are unchanged.
+  - `test_slugs_are_unique`.
+- [ ] **Step 2: Propose segments:** 4 primaries and 2 alternates from first-team matches, with
+      open play, a steady wide camera and kits that are easy to tell apart.
+- [ ] **Step 3: GATE/OWNER:** approve the segment list. Re-verify that the Commons licence review
+      status and the YouTube CC flag are unchanged.
 - [ ] **Step 4: Implement**, then run the tests to make sure they pass.
 - [ ] **Step 5: Commit.** Message `feat(demo): licensed demo clip catalogue`.
 
-### Task 38: `render-demo` command with the go/no-go gate
+### Task 38: `render-demo` command
 
 **Files:**
 - Create: `src/futbol_eye/demo/render.py`, `src/futbol_eye/demo/manifest.py`,
@@ -1365,27 +1390,21 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 - Modify: `src/futbol_eye/cli.py`
 
 **Interfaces:**
-- Consumes: `analyze_clip`, `DemoClip`, `PipelineConfig.demo_min_reliable_share=0.60`.
+- Consumes: `analyze_clip`, `DemoClip`.
 - Produces:
-  - `class ManifestClip(BaseModel)`: `slug`, `title`, `attribution`, `license_url`,
-    `disclaimer`, `video`, `radar`, `stats`, `heatmap`, `processing_seconds`,
-    `reliable_homography_share`.
+  - `class ManifestClip(BaseModel)`: `slug`, `title`, `source_url`, `attribution`, `license_url`,
+    `video`, `stats`, `processing_seconds`.
   - `class Manifest(BaseModel)`: `clips: list[ManifestClip]`, `generated_at`, `models`.
-  - `def gate(results: Sequence[tuple[DemoClip, ClipResult]], min_share: float, needed: int =
-    4) -> list[tuple[DemoClip, ClipResult]]`: primaries that pass, then alternates in order.
-    It raises `DemoGateError` listing the shares if fewer than `needed` pass.
   - CLI `futbol-eye render-demo --catalog demo/clips.yaml --out build/space --sources DIR`. It
-    runs the primaries, runs the alternates only if needed, writes `manifest.json`, and
-    produces `demo.gif` (ffmpeg palettegen, 480 px wide, ~8 s, from the first clip).
+    checks every `DIR/<slug>.mp4` against its `sha256` before any model loads, analyses each clip,
+    writes `manifest.json`, and produces `demo.gif` (ffmpeg palettegen, 480 px wide, ~8 s, from the
+    first clip).
 - [ ] **Step 1: Write failing tests:**
-  - `test_gate_passes_four_primaries`;
-  - `test_gate_substitutes_alternate`;
-  - `test_gate_raises_when_insufficient` (the message contains every share);
+  - `test_render_writes_manifest_and_assets`;
+  - `test_render_names_every_clip_that_is_missing_or_different`;
   - `test_manifest_round_trip`.
-- [ ] **Step 2: Run them to make sure they fail.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them to make sure they pass.**
-- [ ] **Step 5: Commit.** Message `feat(demo): render-demo with reliable-homography gate`.
+- [ ] **Step 2: Implement**, then run the tests to make sure they pass.
+- [ ] **Step 3: Commit.** Message `feat(demo): render-demo command`.
 
 ### Task 39: GATE, Space mockup
 
@@ -1396,81 +1415,78 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
       static mockup with fake data:
   - the dark broadcast-graphics style;
   - the clip selector with attributions;
-  - the video placeholder and the canvas radar side by side, with the camera trapezoid and the
-    ball trail;
-  - the heatmap and the per-track stats table (grouped by team, visible time);
+  - the video as the main element;
+  - possession, and the per-track table (grouped by team, visible time);
+  - the note on how possession is estimated;
   - the responsive stacked layout.
-- [ ] **Step 2: GATE/OWNER:** show the mockup (publish it as a private artifact or open it in
-      the browser pane) and iterate until the owner approves.
+- [ ] **Step 2: GATE/OWNER:** show the mockup and iterate until the owner approves.
 
 ### Task 40: Static Space implementation
 
 **Files:**
-- Create: `space/index.html`, `space/styles.css`, `space/js/app.js`, `space/js/radar.js`,
-  `space/js/stats.js`, `space/README.md` (HF Space card: `sdk: static`, title, licence),
+- Create: `space/index.html`, `space/styles.css`, `space/js/app.js`, `space/js/stats.js`,
+  `space/README.md` (HF Space card: `sdk: static`, title, licence),
   `tests/space/test_space_smoke.py`, `tests/space/fixtures/` (a tiny manifest, a 2 s video,
-  radar.json)
+  stats.json), `docs/adr/0003-static-space.md`
 - Modify: `.github/workflows/ci.yml` (add the job `space`)
 - Delete: `space/mockup/`
 
 **Interfaces:**
-- Consumes: the `manifest.json`, `RadarDoc` and `StatsDoc` schemas.
-- Produces:
-  - `radar.js` exports `createRadar(canvas, radarDoc, palette)`, which returns
-    `{ render(t: number): void }`. It picks the frame `round(t * fps)`, clamped.
-  - `app.js` wires `video.timeupdate` + `requestAnimationFrame` while playing, and the
-    `seeked` event.
+- Consumes: the `manifest.json` and `StatsDoc` schemas.
 - [ ] **Step 1: Write the failing smoke test** (marker `space`, Python Playwright, served with
       `http.server` from a tmp copy of `space/` plus the fixtures):
   - `test_page_lists_clips_with_attribution`;
-  - `test_radar_canvas_draws` (non-blank pixels after load);
-  - `test_seek_updates_radar_frame` (set `currentTime`, then a `data-frame` attribute on the
-    canvas changes);
+  - `test_stats_match_the_fixture`;
+  - `test_switching_clip_updates_video_and_stats`;
   - `test_no_console_errors`.
-- [ ] **Step 2: Run it to make sure it fails.** Run `uv run pytest -m space` (in CI; locally
-      only if the owner accepts installing Chromium, ~150 MB).
-- [ ] **Step 3: Implement** per the approved mockup. Run the Space card description through
-      `humanizer`. Write `docs/adr/0003-static-space.md` (free tier only allows Static, a canvas
-      radar from JSON, a single container that never runs the stack).
-- [ ] **Step 4:** Add the `space` job to `ci.yml` (`uv run playwright install --with-deps
-      chromium`, then `uv run pytest -m space`), and verify it is green with
-      `gh pr checks --watch`.
-- [ ] **Step 5: Commit.** Message `feat(space): static demo with canvas radar synced to video`.
+- [ ] **Step 2: Implement** per the approved mockup. Run the Space card description through
+      `humanizer`. ADR 0003: the free tier only allows Static, and a single container never runs
+      the stack.
+- [ ] **Step 3:** Add the `space` job to `ci.yml` (`uv run playwright install --with-deps
+      chromium`, then `uv run pytest -m space`).
+- [ ] **Step 4: Commit.** Message `feat(space): static demo page`.
 
 ### Task 41: `render-demo` workflow
 
 **Files:**
 - Create: `.github/workflows/render-demo.yml`
 
-- [ ] **Step 1: OWNER:** create the Static Space `francoMarini/futbol-eye` on Hugging Face
-      (`sdk: static`), or approve creating it via `huggingface_hub.create_repo(...,
-      repo_type="space", space_sdk="static")` with the owner's token. Add `HF_TOKEN` to the
-      GitHub repo secrets.
+- [ ] **Step 1: OWNER:** create the Static Space on Hugging Face (`sdk: static`), or approve
+      creating it with the owner's token. Add `HF_TOKEN` to the GitHub repo secrets.
 - [ ] **Step 2: Write the workflow.**
-  - Trigger: `workflow_dispatch` with the input `publish: boolean`.
-  - Steps:
+  - Trigger: `workflow_dispatch` with the optional input `publish_run`, the id of an earlier render
+    run. Empty means render. What is published is then exactly what the owner looked at.
+  - Without `publish_run`, the job `render`:
     - free disk;
-    - pull `ghcr.io/francomarini/futbol-eye:edge`;
-    - download the sources listed in `clips.yaml` with `curl` (with retries);
-    - run `futbol-eye render-demo` inside the container, timing each clip and writing the time
-      to the step summary;
-    - upload `build/space` as an artifact.
-  - If `publish`, run `huggingface_hub upload_folder` to the Space, using `space/` and the
-    rendered assets.
-  - Always upload `demo.gif` as an artifact (for Task 43).
+    - pull `ghcr.io/francomarini/futbol-eye:sha-<short>` of the commit it runs on, so that the image,
+      the catalogue and the page match;
+    - download the four segments from the pre-release `demo-clips-v1` of this repository with
+      `gh release download`;
+    - run `futbol-eye render-demo` inside the container, and write the time per clip to the step
+      summary;
+    - upload the site, `space/` plus the rendered assets, as the artifact `demo-site`, and
+      `demo.gif` as `demo-gif` (for Task 43). Both are kept for 14 days.
+  - With `publish_run`, the job `publish`: check that the run is a successful render on `main` and
+    that its site is complete, then run `huggingface_hub upload_folder` to the Space.
 - [ ] **Step 3: Commit.** Message `ci: render-demo workflow publishing to the static space`.
 - [ ] **Milestone closing task** (the workflow runs only after merge, in Task 42).
 
-### Task 42: Checkpoint, render and publish the demo
+### Task 42: Render and publish the demo
 
-- [ ] Run `gh workflow run render-demo.yml -f publish=false`. Read the summary: the reliable
-      share per clip (≥ 0.60) and the processing time per clip (target ≤ 600 s).
-- [ ] If the gate failed even with the alternates: stop and **GATE/OWNER**. The owner decides
-      whether to label ~50 Nafta frames (spec §4.2). That is not planned here.
-- [ ] **GATE/OWNER:** review the rendered artifacts (download the workflow artifact into the
-      scratchpad), then run with `publish=true`.
-- [ ] Verify that the Space loads, plays all 4 clips, syncs the radar and shows the
-      attributions. Take a screenshot via the browser pane.
+The first two steps come now. The others come after Task 43 is merged, because the page sends the
+reader to the list of known errors in the README.
+
+- [ ] When the Docker workflow has pushed the image of the commit, run
+      `gh workflow run render-demo.yml`. Read the processing time per clip (target ≤ 600 s).
+- [ ] **GATE/OWNER:** look at every rendered clip (teams, tracks, ball) and swap in an alternate
+      where one is poor. A new segment goes in a new clips release, with its `sha256` in
+      `demo/clips.yaml`.
+- [ ] **After Task 43:** check the Commons licence review of `dob` and `beltinci` again, and that
+      their YouTube pages still show the CC licence, as `CREDITS.md` asks. Update `CREDITS.md`: the
+      review status, and that the analysis overlay is drawn on top.
+- [ ] Publish with `gh workflow run render-demo.yml -f publish_run=<id of the render run>`. Render
+      again first if the artifact has expired (14 days) or if the clips or the page have changed.
+- [ ] Verify that the Space loads, plays all 4 clips and shows the attributions. Take a screenshot.
 
 ---
 
@@ -1498,14 +1514,14 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   - the project structure;
   - tests (markers and how coverage is gated);
   - limitations, which must cover:
+    - the known errors of the demo, clip by clip (the Space page refers to this list);
     - a single camera, so off-screen players are unseen and distances cover visible time
       only;
-    - domain shift;
-    - the assumed 105 × 68 pitch;
-    - no ground truth for speed or distance;
+    - domain shift, and why the pitch model is off by default (ADR 0012);
+    - possession estimated from image distances, with no ground truth;
     - one row per track, not per player;
     - the unauthenticated API;
-  - roadmap (events, offside line, jersey numbers, interactive timeline/click, re-ID and
+  - roadmap (radar with labelled club footage, events, offside line, jersey numbers, interactive timeline/click, re-ID and
     track stitching, Kubernetes);
   - data and model licences and credits;
   - the AGPL-3.0 licence.
@@ -1520,7 +1536,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 
 ### Task 44: ADR audit
 
-- [ ] Check that ADRs 0001–0011 exist, are numbered and are linked from the README
+- [ ] Check that ADRs 0001–0012 exist, are numbered and are linked from the README
       ("Design decisions"). Add `docs/adr/README.md` as an index.
 - [ ] Commit. Message `docs(adr): index architecture decision records`.
 - [ ] **Milestone closing task.**

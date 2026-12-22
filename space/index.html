@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FutbolEye demo</title>
+<meta name="description" content="Four football match clips analysed by FutbolEye: players, referee and ball marked on the video, estimated possession and time on screen per track.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2317191b' d='M0 0h32v32H0z'/%3E%3Cpath fill='%23fff' d='M5 7h22L16 26z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>FutbolEye</h1>
+  <p>Finds the players, the referee and the ball in a match clip, splits the teams by kit and estimates possession.</p>
+  <!-- Links open a new tab: the Hub shows this page in a frame, where most sites refuse to load. -->
+  <a href="https://github.com/francoMarini/futbol-eye" target="_blank" rel="noopener">Code on GitHub</a>
+</header>
+
+<main>
+  <noscript><p class="message">This page needs JavaScript to show the clips.</p></noscript>
+  <p class="message" id="manifest-error" role="alert" hidden>The demo clips could not be loaded. Please try again later.</p>
+
+  <!-- Shown once the first clip is loaded. -->
+  <div id="demo" hidden>
+    <div class="viewer">
+      <video id="video" controls muted loop playsinline preload="metadata"></video>
+      <div class="panel" aria-live="polite">
+        <h2 id="match"></h2>
+        <p id="stats-error" hidden>The figures for this clip could not be loaded.</p>
+        <div id="possession">
+          <h3>Who had the ball in this clip</h3>
+          <p id="no-possession" hidden>No player was seen on the ball, so there are no shares to show.</p>
+          <div id="shares">
+            <div class="share" id="share"></div>
+            <div class="bar" id="bar"></div>
+            <p class="note">Share of the time each team had the ball, counted from the first touch. A team has it when its player is the closest one within reach of the ball, and keeps it until an opponent gets there. This is an estimate for these <span data-duration></span> seconds, not the match statistic.</p>
+          </div>
+        </div>
+        <p class="credit" id="credit"></p>
+      </div>
+    </div>
+
+    <nav id="clips" aria-label="Clips"></nav>
+
+    <section id="tracks">
+      <div class="head">
+        <h2>Time on screen</h2>
+        <p class="note">Seconds each track is visible in the <span data-duration></span> s clip, for tracks of 3 s or more. A player who leaves the picture and comes back can get a new number, so there are more tracks than players.</p>
+      </div>
+      <div class="teams" id="teams"></div>
+    </section>
+  </div>
+
+  <section class="key" aria-label="What is drawn on the video">
+    <div>
+      <svg viewBox="0 0 44 44" aria-hidden="true"><path d="M12 14h20v28H12z" fill="none" stroke="#008cff" stroke-width="3"/><path d="M12 4h20v10H12z" fill="#008cff"/></svg>
+      <b>Player</b>
+      <p>Box in the colour of the kit, with the track number.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 44 44" aria-hidden="true"><path d="M12 14h20v28H12z" fill="none" stroke="#ff00c8" stroke-width="3"/><path d="M12 4h20v10H12z" fill="#ff00c8"/></svg>
+      <b>Referee</b>
+      <p>Always magenta, left out of the team figures.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 60 44" aria-hidden="true"><ellipse cx="30" cy="26" rx="26" ry="10" fill="none" stroke="#ffe600" stroke-width="3"/></svg>
+      <b>On the ball</b>
+      <p>Ring under the player who counts for possession.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 44 44" aria-hidden="true"><path d="M8 10h28L22 34z" fill="#fff"/></svg>
+      <b>Ball</b>
+      <p>White when detected, grey when filled in between detections.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 90 44" aria-hidden="true"><path d="M0 18h34v12H0z" fill="#008cff"/><path d="M34 18h56v12H34z" fill="#ffe600"/></svg>
+      <b>Bottom bar</b>
+      <p>The same shares, counted up to that moment. They move while the clip plays.</p>
+    </div>
+  </section>
+
+  <section class="end">
+    <div>
+      <h2>Where it goes wrong</h2>
+      <p>The ball marker can jump to a shoe for a moment. People on the touchline in a team’s colour, such as a coach, can be counted as players. The README lists the known errors clip by clip.</p>
+    </div>
+    <div>
+      <h2>How these clips were made</h2>
+      <p>The videos were processed ahead of time on a free GitHub Actions runner, without a GPU. Nothing runs on this page, and you cannot upload a video here. To analyse your own clip, run the Docker image from the repository.</p>
+    </div>
+  </section>
+</main>
+
+</div>
+</body>
+</html>

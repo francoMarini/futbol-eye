@@ -1,7 +1,8 @@
-"""Pass 1: per frame, detect, track, fit the homography and check for scene cuts.
+"""Pass 1: per frame, detect, track and check for cuts; fit the homography if the pitch model is on.
 
-Only small per-frame arrays are kept (boxes, ids, pitch positions, the 3x3 homography and the
-camera polygon), never a decoded frame beyond the previous one needed for the cut check.
+Only small per-frame arrays are kept (boxes, ids, shirt colours, pitch positions, the 3x3
+homography and the camera polygon), never a decoded frame beyond the previous one needed for the
+cut check.
 """
 
 from __future__ import annotations
@@ -13,14 +14,24 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from futbol_eye.ball.recovery import select_ball
-from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.types import XY_DIMS, FloatArray, IntArray, Role, Tracks, bottom_center
+from futbol_eye.ball.path import BallCandidates, ball_candidates
+from futbol_eye.config import PipelineConfig, TeamsConfig
+from futbol_eye.domain.types import (
+    XY_DIMS,
+    FloatArray,
+    IntArray,
+    KitColor,
+    Role,
+    Tracks,
+    bottom_center,
+)
 from futbol_eye.io.video import InvalidVideoError, iter_frames
 from futbol_eye.pipeline.types import PipelineComponents
 from futbol_eye.pitch.homography import fit_homography, project
 from futbol_eye.pitch.scene_cut import is_scene_cut
-from futbol_eye.pitch.tracker import FrameHomography, HomographyTracker
+from futbol_eye.pitch.tracker import LOST_HOMOGRAPHY, FrameHomography, HomographyTracker
+from futbol_eye.teams.crops import torso_crop
+from futbol_eye.teams.kit_color import crop_kit_color
 
 _PEOPLE = (Role.PLAYER, Role.GOALKEEPER, Role.REFEREE)
 _W_ROW = 2  # row of the homography that gives the projective depth w
@@ -30,15 +41,18 @@ _W_ROW = 2  # row of the homography that gives the projective depth w
 class FrameRecord:
     """What pass 1 keeps of one frame. Holds ndarrays, so compares by identity.
 
-    `tracks` carries clip-unique ids. `foot_pitch` (N, 2) is the pitch position of each box's
+    `tracks` carries clip-unique ids. `kit_colors` is the shirt colour read in each box, None
+    where its torso crop is empty. `foot_pitch` (N, 2) is the pitch position of each box's
     bottom-centre, NaN where there is no homography or the point is not on the visible ground.
+    Without a pitch model `homography` is LOST in every frame.
+    `ball_candidates` are all the ball boxes: which one is the ball is decided after pass 1.
     `scene_cut` is True when a cut lies between the previous frame and this one.
     """
 
     tracks: Tracks
+    kit_colors: tuple[KitColor | None, ...]
     foot_pitch: FloatArray
-    ball_image: FloatArray
-    ball_pitch: FloatArray
+    ball_candidates: BallCandidates
     homography: FrameHomography
     scene_cut: bool
 
@@ -110,6 +124,15 @@ class _ShotIds:
         return np.array(out, dtype=np.int64)
 
 
+def _kit_colors(
+    frame: NDArray[np.uint8], tracks: Tracks, cfg: TeamsConfig
+) -> tuple[KitColor | None, ...]:
+    inset = cfg.torso_inset_fraction
+    return tuple(
+        crop_kit_color(torso_crop(frame, box, inset_fraction=inset), cfg) for box in tracks.xyxy
+    )
+
+
 def scan_clip(
     video: Path,
     components: PipelineComponents,
@@ -117,7 +140,11 @@ def scan_clip(
     fps: float,
     on_frame: Callable[[int], None],
 ) -> Scan:
-    """Run pass 1 over every frame; `on_frame(i)` is called after frame i."""
+    """Run pass 1 over every frame; `on_frame(i)` is called after frame i.
+
+    Scene cuts are looked for with or without a pitch model: they also reset the tracker and
+    split the track ids and the ball trajectory.
+    """
     tracker = components.tracker_factory(fps)
     ids = _ShotIds()
     margin = cfg.pitch.horizon_margin_rel
@@ -136,17 +163,17 @@ def scan_clip(
         dets = components.detector.detect(frame)
         tracks = tracker.update(dets).of_roles(*_PEOPLE)
         tracks = replace(tracks, track_ids=ids(tracks.track_ids))
-        kp_xy, kp_conf = components.keypoints.detect(frame)
-        fit = fit_homography(kp_xy, kp_conf, components.pitch, cfg.pitch)
-        fh = homography.update(i / fps, fit, scene_cut=cut)
-        ball = select_ball(dets)
-        ball_image = np.full(XY_DIMS, np.nan) if ball is None else ball
+        fh = LOST_HOMOGRAPHY
+        if components.keypoints is not None:
+            kp_xy, kp_conf = components.keypoints.detect(frame)
+            fit = fit_homography(kp_xy, kp_conf, components.pitch, cfg.pitch)
+            fh = homography.update(i / fps, fit, scene_cut=cut)
         records.append(
             FrameRecord(
                 tracks=tracks,
+                kit_colors=_kit_colors(frame, tracks, cfg.teams),
                 foot_pitch=project_on_ground(fh, bottom_center(tracks.xyxy), size, margin),
-                ball_image=ball_image,
-                ball_pitch=project_on_ground(fh, ball_image[None, :], size, margin)[0],
+                ball_candidates=ball_candidates(dets),
                 homography=fh,
                 scene_cut=cut,
             )

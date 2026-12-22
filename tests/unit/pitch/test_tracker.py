@@ -3,7 +3,8 @@ import pytest
 
 from futbol_eye.config import PitchConfig
 from futbol_eye.domain.types import FloatArray, HomographyStatus
-from futbol_eye.pitch.homography import HomographyFit, project
+from futbol_eye.pitch.homography import HomographyFit, fit_homography, project
+from futbol_eye.pitch.model import PitchModel
 from futbol_eye.pitch.tracker import HomographyTracker
 
 CFG = PitchConfig()
@@ -16,11 +17,11 @@ CORNERS: FloatArray = np.array([[0, 0], [1280, 0], [1280, 720], [0, 720]], dtype
 
 
 def _good(matrix: FloatArray = H_TRUE) -> HomographyFit:
-    return HomographyFit(matrix=matrix, rms_error_m=0.1, n_inliers=20)
+    return HomographyFit(matrix=matrix, rms_error_m=0.1, n_inliers=20, n_points=20)
 
 
 def _bad() -> HomographyFit:
-    return HomographyFit(matrix=H_TRUE, rms_error_m=50.0, n_inliers=20)
+    return HomographyFit(matrix=H_TRUE, rms_error_m=50.0, n_inliers=20, n_points=20)
 
 
 def _tracker() -> HomographyTracker:
@@ -42,6 +43,21 @@ def test_unreliable_fit_is_held_for_hold_s() -> None:
     statuses = [tr.update(k / FPS, _bad(), scene_cut=False).status for k in range(1, 14)]
     assert statuses[:12] == [HomographyStatus.HELD] * 12
     assert statuses[12] is HomographyStatus.LOST
+
+
+def test_sequence_of_four_point_fits_ends_lost() -> None:
+    pitch = PitchModel()
+    image = project(np.linalg.inv(H_TRUE), pitch.keypoints())
+    conf = np.zeros(len(image))
+    conf[[0, 5, 24, 29]] = 0.9
+    fit = fit_homography(image, conf, pitch, CFG)
+    assert fit is not None
+    tr = _tracker()
+    tr.update(0.0, _good(), scene_cut=False)
+    n_frames = int(CFG.hold_s * FPS) + 1
+    statuses = [tr.update(k / FPS, fit, scene_cut=False).status for k in range(1, n_frames + 1)]
+    assert HomographyStatus.RELIABLE not in statuses
+    assert statuses[-1] is HomographyStatus.LOST
 
 
 def test_hold_boundary_exactly_at_limit_is_held() -> None:

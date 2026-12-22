@@ -1,0 +1,50 @@
+{
+  "schema_version": "1",
+  "clip": {
+    "duration_s": 18.0,
+    "fps": 25.0,
+    "width": 1280,
+    "height": 720
+  },
+  "models": {
+    "detector": "d",
+    "pitch": "disabled",
+    "siglip": "s"
+  },
+  "pipeline_version": "0.1.0",
+  "tracks": [
+    {
+      "track_id": 7,
+      "team": 0,
+      "role": "player",
+      "visible_s": 17.52,
+      "distance_m": null,
+      "max_speed_kmh": null
+    },
+    {
+      "track_id": 3,
+      "team": 0,
+      "role": "goalkeeper",
+      "visible_s": 4.0,
+      "distance_m": null,
+      "max_speed_kmh": null
+    },
+    {
+      "track_id": 12,
+      "team": 1,
+      "role": "player",
+      "visible_s": 9.96,
+      "distance_m": null,
+      "max_speed_kmh": null
+    }
+  ],
+  "possession": {
+    "0": 0.605,
+    "1": 0.395
+  },
+  "team_colors": [
+    "#008cff",
+    "#ffe600"
+  ],
+  "processing_seconds": 411.6
+}

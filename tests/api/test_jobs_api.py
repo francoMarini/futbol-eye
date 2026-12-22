@@ -56,6 +56,22 @@ def test_full_lifecycle_to_succeeded(env: Env, video_bytes: bytes) -> None:
         assert env.client.get(url).status_code == 200
 
 
+def test_job_without_pitch_model_lists_two_artifacts(
+    env: Env, video_bytes: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def without_pitch(video: Path, out_dir: Path, *args: object, **kwargs: object) -> None:
+        for name in (ArtifactName.ANNOTATED, ArtifactName.STATS):
+            (out_dir / name.value).write_bytes(b"x")
+
+    monkeypatch.setattr(jobs, "analyze_clip", without_pitch)
+    url = f"/v1/jobs/{_post(env, video_bytes).json()['job_id']}"
+    body = env.client.get(url).json()
+    assert body["status"] == "succeeded"
+    assert set(body["artifacts"]) == {"annotated.mp4", "stats.json"}
+    for name in ("radar.json", "heatmap.png"):
+        _assert_problem(env.client.get(f"{url}/artifacts/{name}"), 404)
+
+
 def test_queued_job_reports_queued_without_artifacts(
     make_env: EnvFactory, video_bytes: bytes
 ) -> None:
@@ -356,6 +372,19 @@ def test_openapi_lists_v1_routes(env: Env) -> None:
     assert set(paths["/v1/jobs/{job_id}/artifacts/{name}"]) == {"get"}
     assert "multipart/form-data" in paths["/v1/jobs"]["post"]["requestBody"]["content"]
     assert "202" in paths["/v1/jobs"]["post"]["responses"]
+
+
+def test_openapi_does_not_promise_every_artifact(env: Env) -> None:
+    spec = env.client.get("/openapi.json").json()
+    assert "radar" not in spec["info"]["summary"]
+    links = spec["components"]["schemas"]["JobStatusResponse"]["properties"]["artifacts"]
+    assert "only when the job ran the pitch model" in links["description"]
+
+
+def test_openapi_says_where_the_team_colours_are(env: Env) -> None:
+    spec = env.client.get("/openapi.json").json()
+    links = spec["components"]["schemas"]["JobStatusResponse"]["properties"]["artifacts"]
+    assert "`team_colors`" in links["description"]
 
 
 def test_openapi_status_description_explains_cancelled(env: Env) -> None:

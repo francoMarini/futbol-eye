@@ -22,6 +22,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from futbol_eye.domain.types import KitColor
 from futbol_eye.logging import LogLevel
 
 Channel = Annotated[int, Field(ge=0, le=255)]
@@ -63,6 +64,41 @@ class TrackingConfig(_Frozen):
         default=2,
         description="Frames a new track must be matched before it gets an id.",
     )
+    switch_min_side_s: PositiveFloat = Field(
+        default=0.6,
+        description=(
+            "Shortest side of a track split where its shirt changes, in boxes that show a kit of "
+            "the clip, s. Up to 30% of a side may be in another kit (switch_min_side_share), so "
+            "a switch seen for about 0.42 s can still split, a few frames off. Tuned on six "
+            "broadcast clips."
+        ),
+    )
+    switch_min_side_share: float = Field(
+        default=0.7,
+        gt=0.5,
+        le=1,
+        description=(
+            "Smallest share of its main kit colour on each side of a split; the other boxes are "
+            "misreadings. Tuned on six broadcast clips."
+        ),
+    )
+    switch_referee_kit_min_s: PositiveFloat = Field(
+        default=1.0,
+        description=(
+            "Time's worth of boxes read as referee in one colour from which it is a kit of the "
+            "clip, s. Tuned on six broadcast clips."
+        ),
+    )
+    switch_referee_kit_min_share: float = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        description=(
+            "Smallest share of the coloured boxes read as referee for their colour to be a kit "
+            "of the clip. On six broadcast clips misread colours that are no team's kit reach 9%, "
+            "and the rarest real referee shirt has 15%."
+        ),
+    )
 
 
 class TeamsConfig(_Frozen):
@@ -85,6 +121,61 @@ class TeamsConfig(_Frozen):
             "identical, relative to max(1, norm of the mean) (relative)."
         ),
     )
+    kit_crop_inset_fraction: float = Field(
+        default=0.25,
+        ge=0,
+        lt=0.5,
+        description=(
+            "Fraction of the torso crop trimmed on each side before its shirt colour is read, "
+            "to leave out grass and the head."
+        ),
+    )
+    kit_black_max_value: Channel = Field(
+        default=60, description="HSV value below which a shirt is black (0-255)."
+    )
+    kit_grey_max_saturation: Channel = Field(
+        default=45,
+        description="HSV saturation below which a shirt has no hue: it is white or black (0-255).",
+    )
+    kit_white_min_value: Channel = Field(
+        default=110,
+        description="HSV value above which a shirt without a hue is white, not black (0-255).",
+    )
+    team_kit_min_share: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description=(
+            "Smallest share of a player track's boxes with a colour in one team's kit for the "
+            "track to belong to that team, whatever the clustering says. The kit must also be "
+            "the most common colour of those boxes. Tuned on six broadcast clips."
+        ),
+    )
+    referee_kit_min_share: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description=(
+            "Smallest share of a player track's boxes with a colour in one that is neither team's "
+            "kit for the track to be taken for a referee. Tuned on six broadcast clips."
+        ),
+    )
+    referee_min_vote_share: float = Field(
+        default=0.05,
+        gt=0,
+        le=1,
+        description=(
+            "Share of frames read as referee from which a player track in an odd kit is a "
+            "referee. On six broadcast clips goalkeepers and players in odd kits stay below it."
+        ),
+    )
+    referee_min_seen_s: PositiveFloat = Field(
+        default=1.0,
+        description=(
+            "Shortest referee track whose kit colour makes a referee of a player track in the "
+            "same odd colour, s. Tuned on six broadcast clips: it leaves out brief misreadings."
+        ),
+    )
     umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
     embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
 
@@ -92,22 +183,61 @@ class TeamsConfig(_Frozen):
 class BallConfig(_Frozen):
     max_gap_s: PositiveFloat = Field(
         default=1.0,
-        description="Longest ball gap interpolated, s.",
-    )
-    max_speed_kmh: PositiveFloat = Field(
-        default=162.0,
-        description="Fastest plausible ball speed, km/h.",
-    )
-    max_jump_frame_diag_fraction: PositiveFloat = Field(
-        default=0.25,
-        description="Largest frame-to-frame ball jump as a fraction of the frame diagonal.",
-    )
-    max_outlier_run_s: PositiveFloat = Field(
-        default=0.2,
         description=(
-            "Longest run of implausible ball detections treated as false, s. "
-            "0.2 s is 5 frames at 25 fps, about a head or a sideline ball being mistaken "
-            "for the ball; a longer run is taken as a real move and kept."
+            "Longest ball gap interpolated, s. The ball positions on its two sides must also be "
+            "at most max_link_s apart."
+        ),
+    )
+    neutral_confidence: float = Field(
+        default=0.2,
+        ge=0,
+        le=1,
+        description=(
+            "Confidence at which a ball candidate neither helps nor hurts the path it is on "
+            "(confidence); each candidate adds the difference times the frame duration. Tuned on "
+            "three broadcast clips."
+        ),
+    )
+    free_speed_diag_per_s: NonNegativeFloat = Field(
+        default=0.1,
+        description=(
+            "Ball speed in the image that costs nothing, frame diagonals per second. Tuned on "
+            "three broadcast clips."
+        ),
+    )
+    speed_cost: NonNegativeFloat = Field(
+        default=0.24,
+        description=(
+            "Cost of a link between two candidates for each frame diagonal per second above "
+            "free_speed_diag_per_s (confidence, times one frame duration). Tuned on three "
+            "broadcast clips."
+        ),
+    )
+    skipped_frame_cost: NonNegativeFloat = Field(
+        default=0.01,
+        description=(
+            "Cost of each frame without a ball inside a link "
+            "(confidence, times one frame duration). Tuned on three broadcast clips."
+        ),
+    )
+    max_link_speed_diag_per_s: PositiveFloat = Field(
+        default=0.75,
+        description=(
+            "Fastest ball movement within one link, frame diagonals per second. Tuned on three "
+            "broadcast clips."
+        ),
+    )
+    max_link_s: PositiveFloat = Field(
+        default=1.0,
+        description=(
+            "Longest time between two linked candidates, s. Tuned on three broadcast clips."
+        ),
+    )
+    restart_cost_s: NonNegativeFloat = Field(
+        default=0.12,
+        description=(
+            "Cost of breaking the path and starting again at another place, "
+            "seconds at confidence 1. Tuned on three broadcast clips."
         ),
     )
 
@@ -138,7 +268,22 @@ class PitchConfig(_Frozen):
     max_rms_error_m: PositiveFloat = Field(
         default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
     )
-    min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
+    min_inliers: PositiveInt = Field(
+        default=6,
+        description=(
+            "Minimum RANSAC inliers to accept. 4 is not enough: a homography fits any 4 points "
+            "exactly, so there is no redundancy and the error is zero even if they are wrong."
+        ),
+    )
+    min_inlier_ratio: float = Field(
+        default=0.6,
+        gt=0,
+        le=1,
+        description=(
+            "Smallest share of the confident keypoints that must be RANSAC inliers to accept. "
+            "Below it too many keypoints contradict the fit, even if its inliers agree."
+        ),
+    )
     min_homography_det: PositiveFloat = Field(
         default=1e-12,
         description="Smallest |det| of the Frobenius-normalised homography; below is degenerate.",
@@ -219,16 +364,55 @@ class MetricsConfig(_Frozen):
     heatmap_sigma: PositiveFloat = Field(default=1.5, description="Heatmap Gaussian sigma, bins.")
 
 
+class KitColorsConfig(_Frozen):
+    """The colour each named kit is drawn in: close to the shirt and readable on grass."""
+
+    black: BgrColor = Field(
+        default=(160, 160, 160),
+        description="BGR colour of black kits: light grey, as dark lines are lost on grass.",
+    )
+    white: BgrColor = Field(default=(245, 245, 245), description="BGR colour of white kits.")
+    red: BgrColor = Field(default=(50, 50, 240), description="BGR colour of red kits.")
+    orange: BgrColor = Field(default=(0, 140, 255), description="BGR colour of orange kits.")
+    yellow: BgrColor = Field(default=(0, 230, 255), description="BGR colour of yellow kits.")
+    green: BgrColor = Field(
+        default=(140, 255, 0),
+        description="BGR colour of green kits: a bright mint, clearly not the pitch.",
+    )
+    blue: BgrColor = Field(default=(255, 140, 0), description="BGR colour of blue kits.")
+    purple: BgrColor = Field(default=(255, 100, 170), description="BGR colour of purple kits.")
+
+    def of(self, kit: KitColor) -> BgrColor:
+        """The display colour of `kit`."""
+        color: BgrColor = getattr(self, kit.value)
+        return color
+
+
 class RenderConfig(_Frozen):
-    team_colors_bgr: tuple[BgrColor, BgrColor] = Field(
-        default=((255, 140, 0), (0, 0, 220)), description="BGR colours of team 0 and team 1."
+    kit_colors_bgr: KitColorsConfig = Field(
+        default_factory=KitColorsConfig, description="BGR display colour of each named kit colour."
+    )
+    fallback_team_colors_bgr: tuple[BgrColor, BgrColor] = Field(
+        default=((255, 140, 0), (0, 0, 220)),
+        description=(
+            "BGR colours of team 0 and team 1 when their kits have the same named colour or one "
+            "of them is unknown."
+        ),
     )
     referee_color_bgr: BgrColor = Field(
-        default=(0, 215, 255),
-        description="BGR colour of referees.",
+        default=(200, 0, 255),
+        description="BGR colour of referees: magenta, which no kit colour is drawn in.",
+    )
+    label_dark_text_bgr: BgrColor = Field(
+        default=(20, 20, 20), description="BGR colour of label text on light boxes."
+    )
+    label_light_text_bgr: BgrColor = Field(
+        default=(255, 255, 255), description="BGR colour of label text on dark boxes."
     )
     ball_color_bgr: BgrColor = Field(default=(255, 255, 255), description="BGR colour of the ball.")
-    trail_length_s: PositiveFloat = Field(default=1.0, description="Ball trail length, s.")
+    ball_outline_color_bgr: BgrColor = Field(
+        default=(20, 20, 20), description="BGR colour of the ball marker outline."
+    )
     label_font_scale: PositiveFloat = Field(default=0.5, description="OpenCV label font scale.")
     possession_bar_height_fraction: float = Field(
         default=0.04,
@@ -249,12 +433,6 @@ class PipelineConfig(_Frozen):
     processing_height: PositiveInt = Field(
         default=720,
         description="Frame height used for processing, px.",
-    )
-    demo_min_reliable_share: float = Field(
-        default=0.60,
-        ge=0,
-        le=1,
-        description="Share of frames with reliable homography needed for demo.",
     )
 
     @model_validator(mode="after")
@@ -282,13 +460,20 @@ class ModelsConfig(_Frozen):
         default="best.pt",
         description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
+    pitch_enabled: bool = Field(
+        default=False,
+        description=(
+            "Run the pitch keypoint model (experimental, ADR 0012). Without it there is no "
+            "radar, heatmap, speed or distance. Needs the hub detector source."
+        ),
+    )
     pitch_repo: str = Field(
         default="FrankImLate/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
     pitch_revision: str | None = Field(
         default="1ab9640e618770538f27174b41344b211bb2ee50",
-        description="Pinned pitch model commit SHA.",
+        description="Pinned pitch model commit SHA; used only when pitch_enabled.",
     )
     pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(

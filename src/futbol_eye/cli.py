@@ -1,4 +1,4 @@
-"""Command line interface: version, clip analysis (analyze) and the training commands.
+"""Command line interface: version, analyze, render-demo, service and training commands.
 
 The training commands are train, evaluate and publish.
 """
@@ -6,12 +6,14 @@ The training commands are train, evaluate and publish.
 import os
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
+import yaml
 
 from futbol_eye import __version__
 from futbol_eye.config import PitchConfig, Settings
+from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pitch.model import PitchModel
 from futbol_eye.training.config import TrainConfig, load_train_config
 from futbol_eye.training.metrics import (
@@ -22,6 +24,10 @@ from futbol_eye.training.metrics import (
     write_metrics_json,
 )
 from futbol_eye.training.model_card import render_model_card
+
+if TYPE_CHECKING:
+    from futbol_eye.demo.catalog import DemoClip
+    from futbol_eye.pipeline.types import PipelineComponents
 
 app = typer.Typer(help="FutbolEye: football broadcast clip analysis.", no_args_is_help=True)
 
@@ -51,6 +57,8 @@ class TrainTask(StrEnum):
 _CONFIG_TASK: dict[TrainTask, EvalTask] = {TrainTask.detect: "detect", TrainTask.pitch: "pose"}
 
 ConfigOpt = Annotated[Path, typer.Option("--config", help="Training YAML file.")]
+CatalogOpt = Annotated[Path, typer.Option("--catalog", help="Clip catalogue (YAML).")]
+DEFAULT_CATALOG = Path("demo/clips.yaml")
 
 
 def _fail(message: str) -> NoReturn:
@@ -211,12 +219,39 @@ def publish(  # noqa: PLR0913, PLR0917 - one CLI option per parameter
     typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")
 
 
+def _settings() -> Settings:
+    """Load the settings; a bad FUTBOL_EYE_* value or configuration file exits 2."""
+    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+
+    try:
+        return load_settings()
+    # ValueError: a value that is not allowed, or a group variable that is not JSON.
+    except (ValueError, OSError, yaml.YAMLError) as exc:
+        _fail(f"invalid configuration: {exc}")
+
+
+def _build_components(settings: Settings) -> "PipelineComponents":
+    from futbol_eye import components  # noqa: PLC0415 - lazy: ml extra
+
+    try:
+        return components.build_components(settings)
+    except ModuleNotFoundError as exc:
+        _fail(f"{exc}. {ML_EXTRA_HINT}")
+    # Model resolution or an incompatible model file; Hub or network.
+    except (ValueError, WeightsDownloadError) as exc:
+        _fail(str(exc))
+
+
 @app.command()
 def analyze(
     video: Annotated[Path, typer.Argument(help="Broadcast clip to analyse.")],
     out: Annotated[Path, typer.Option("--out", help="Folder for the output artifacts.")],
 ) -> None:
     """Analyse a clip and print the paths of the generated artifacts.
+
+    The radar and the heatmap are written only when the pitch model is enabled
+    (FUTBOL_EYE_MODELS__PITCH_ENABLED). Otherwise, a radar.json or heatmap.png left in the output
+    folder by an earlier run is removed.
 
     The input checks (video readable, constant frame rate, `--out` usable) run before any model is
     downloaded.
@@ -228,46 +263,80 @@ def analyze(
     if out.exists() and not out.is_dir():
         _fail(f"--out exists and is not a directory: {out}")
 
-    from futbol_eye import components, pipeline  # noqa: PLC0415 - lazy: ml extra
-    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye import pipeline  # noqa: PLC0415 - lazy: ml extra
     from futbol_eye.io.frame_rate import (  # noqa: PLC0415 - lazy: video backend
         FfprobeMissingError,
         check_constant_frame_rate,
     )
     from futbol_eye.io.video import InvalidVideoError, probe  # noqa: PLC0415 - lazy: video backend
 
-    settings = load_settings()
+    settings = _settings()
     try:
         check_constant_frame_rate(video, probe(video).fps, settings.video)
     except (InvalidVideoError, FfprobeMissingError) as exc:
         _fail(str(exc))
-    try:
-        built = components.build_components(settings)
-    except ModuleNotFoundError as exc:
-        _fail(f"{exc}. {ML_EXTRA_HINT}")
-    except ValueError as exc:  # model resolution or an incompatible model file
-        _fail(str(exc))
+    built = _build_components(settings)
     out.mkdir(parents=True, exist_ok=True)
     try:
         result = pipeline.analyze_clip(video, out, built, settings.pipeline)
     except InvalidVideoError as exc:
         _fail(str(exc))
     for path in (result.annotated, result.radar, result.stats, result.heatmap):
-        typer.echo(str(path))
+        if path is not None:
+            typer.echo(str(path))
     typer.echo(f"processing time: {result.processing_seconds:.1f} s")
-    typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
+    if result.reliable_homography_share is not None:
+        typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
 
 
-def _service_settings() -> Settings:
-    """Load the settings for a service command; a bad FUTBOL_EYE_* value exits 2."""
-    from pydantic import ValidationError  # noqa: PLC0415 - lazy: service only
-
-    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+def _load_catalog(path: Path) -> "list[DemoClip]":
+    from futbol_eye.demo.catalog import load_catalog  # noqa: PLC0415 - lazy: demo only
 
     try:
-        return load_settings()
-    except (ValidationError, OSError) as exc:
-        _fail(f"invalid configuration: {exc}")
+        return load_catalog(path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        _fail(f"cannot load the catalogue {path}: {exc}")
+
+
+@app.command()
+def render_demo(
+    out: Annotated[Path, typer.Option("--out", help="Folder of the static demo.")],
+    sources: Annotated[
+        Path, typer.Option("--sources", help="Folder with one <slug>.mp4 per clip.")
+    ],
+    catalog: CatalogOpt = DEFAULT_CATALOG,
+) -> None:
+    """Analyse every clip of the catalogue, then write manifest.json and demo.gif.
+
+    Before any model is loaded, every segment must be present and match its sha256. The
+    manifest is written last, so it exists only when every clip succeeded.
+    """
+    out = out.resolve()
+    if out.exists() and not out.is_dir():
+        _fail(f"--out exists and is not a directory: {out}")
+
+    from futbol_eye.demo.render import DemoRenderError  # noqa: PLC0415 - lazy: video backend
+    from futbol_eye.demo.render import render_demo as render  # noqa: PLC0415 - lazy: video backend
+
+    clips = _load_catalog(catalog)
+    settings = _settings()
+
+    def report(slug: str, seconds: float) -> None:
+        typer.echo(f"{slug}: processing time: {seconds:.1f} s")
+
+    try:
+        written = render(
+            clips,
+            sources.resolve(),
+            out,
+            lambda: _build_components(settings),
+            settings.pipeline,
+            report,
+        )
+    except DemoRenderError as exc:
+        _fail(str(exc))
+    for path in written:
+        typer.echo(str(path))
 
 
 @app.command()
@@ -280,7 +349,7 @@ def api(
 
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
 
-    configure_logging(_service_settings().log_level)
+    configure_logging(_settings().log_level)
     # log_config=None: keep our structlog handlers instead of uvicorn's own configuration.
     uvicorn.run(API_FACTORY, factory=True, host=host, port=port, log_config=None)
 
@@ -293,14 +362,13 @@ def worker() -> None:
     import rq  # noqa: PLC0415 - lazy: service only
     from redis import Redis  # noqa: PLC0415 - lazy: service only
 
-    from futbol_eye import components  # noqa: PLC0415 - lazy: service only
+    from futbol_eye import components  # noqa: PLC0415 - lazy: ml extra
     from futbol_eye.api.purge import purge_once  # noqa: PLC0415 - lazy: service only
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
-    from futbol_eye.models.registry import WeightsDownloadError  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker.rq_worker import JobWorker  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker.store import LocalArtifactStore  # noqa: PLC0415 - lazy: service only
 
-    settings = _service_settings()
+    settings = _settings()
     configure_logging(settings.log_level)
     purge_once(LocalArtifactStore(settings.storage.root), settings.queue.job_ttl_s, time.time())
     try:

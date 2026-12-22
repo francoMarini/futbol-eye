@@ -8,12 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-from numpy.typing import NDArray
 
 from futbol_eye import __version__
-from futbol_eye.ball.recovery import BallTrack
 from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.timing import frames_for
 from futbol_eye.domain.types import FloatArray, Role, Tracks
 from futbol_eye.io.video import iter_frames
 from futbol_eye.metrics.heatmap import team_heatmap
@@ -23,6 +20,7 @@ from futbol_eye.pitch.model import PitchModel
 from futbol_eye.render.annotate import draw_frame
 from futbol_eye.render.encode import H264Writer
 from futbol_eye.render.heatmap_png import write_heatmap_png
+from futbol_eye.render.palette import TeamColors, bgr_to_hex
 from futbol_eye.render.schemas import (
     ClipInfo,
     ModelsInfo,
@@ -36,23 +34,8 @@ from futbol_eye.render.schemas import (
 )
 
 
-def ball_trail(
-    ball: BallTrack, breaks: NDArray[np.bool_], i: int, length: int
-) -> tuple[FloatArray, NDArray[np.bool_]]:
-    """Ball image positions and interpolated flags of the trail ending at frame `i`.
-
-    The trail covers at most `length` frames and starts no earlier than the last scene cut, so
-    it never joins two shots.
-    """
-    start = max(0, i - length + 1)
-    cuts = np.flatnonzero(breaks[start + 1 : i + 1])
-    if len(cuts):
-        start += int(cuts[-1]) + 1
-    return ball.image_xy[start : i + 1], ball.interpolated[start : i + 1]
-
-
 def _with_track_roles(tracks: Tracks, roles: Mapping[int, Role]) -> Tracks:
-    """`tracks` with each box's role replaced by its track's majority role (no flicker)."""
+    """`tracks` with each box's role replaced by its track's role (no flicker)."""
     return replace(tracks, roles=tuple(roles[int(tid)] for tid in tracks.track_ids))
 
 
@@ -67,12 +50,10 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
 ) -> None:
     """Re-read the clip, draw every frame and encode it to H.264 at `path`.
 
-    Boxes are coloured by the track's majority role, so a one-frame role flip never
+    Boxes are coloured by the track's role, so a one-frame role flip never
     changes a player's colour.
     """
     n = len(scan.records)
-    breaks = scan.breaks
-    trail_frames = max(1, frames_for(cfg.render.trail_length_s, fps, mode="round"))
     counts: Counter[int] = Counter()
     written = 0
     with H264Writer(path, fps, scan.frame_size) as writer:
@@ -84,16 +65,17 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
                 counts[team] += 1
             total = sum(counts.values())
             shares = {t: c / total for t, c in counts.items()} if total else {}
-            trail, flags = ball_trail(analysis.ball, breaks, i, trail_frames)
             writer.write(
                 draw_frame(
                     frame,
                     _with_track_roles(scan.records[i].tracks, analysis.roles),
                     analysis.teams,
                     analysis.speeds[i],
-                    trail,
-                    flags,
+                    analysis.ball.image_xy[i],
+                    bool(analysis.ball.interpolated[i]),
+                    analysis.ball_owners[i],
                     shares,
+                    analysis.team_colors,
                     cfg.render,
                 )
             )
@@ -115,8 +97,13 @@ def _polygon(poly: FloatArray | None) -> Polygon | None:
     return (p[0], p[1], p[2], p[3])
 
 
+def _hex_colors(colors: TeamColors) -> tuple[str, str]:
+    first, second = colors
+    return bgr_to_hex(first), bgr_to_hex(second)
+
+
 def radar_doc(scan: Scan, analysis: Analysis, pitch: PitchModel, fps: float) -> RadarDoc:
-    """The radar document; each player carries its track's majority role and team."""
+    """The radar document; each player carries its track's role and team."""
     frames: list[RadarFrame] = []
     for i, rec in enumerate(scan.records):
         roles = [analysis.roles[int(tid)] for tid in rec.tracks.track_ids]
@@ -151,7 +138,10 @@ def radar_doc(scan: Scan, analysis: Analysis, pitch: PitchModel, fps: float) -> 
             )
         )
     return RadarDoc(
-        fps=fps, pitch=PitchSize(length_m=pitch.length_m, width_m=pitch.width_m), frames=frames
+        fps=fps,
+        pitch=PitchSize(length_m=pitch.length_m, width_m=pitch.width_m),
+        team_colors=_hex_colors(analysis.team_colors),
+        frames=frames,
     )
 
 
@@ -185,6 +175,7 @@ def stats_doc(
         analysis.stats,
         clip=clip,
         models=ModelsInfo.model_validate(dict(model_revisions)),
+        team_colors=_hex_colors(analysis.team_colors),
         pipeline_version=__version__,
         processing_seconds=processing_seconds,
     )

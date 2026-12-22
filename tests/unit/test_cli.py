@@ -523,6 +523,30 @@ def test_analyze_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "reliable homography: 80%" in result.stdout
 
 
+def test_analyze_without_pitch_prints_only_the_written_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_analyze(_vid: Path, out_dir: Path, *_: Any) -> ClipResult:
+        return ClipResult(
+            annotated=out_dir / "annotated.mp4",
+            radar=None,
+            stats=out_dir / "stats.json",
+            heatmap=None,
+            processing_seconds=12.5,
+            reliable_homography_share=None,
+        )
+
+    _patch_pipeline(monkeypatch, fake_analyze)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        str(out.resolve() / "annotated.mp4"),
+        str(out.resolve() / "stats.json"),
+        "processing time: 12.5 s",
+    ]
+
+
 def test_analyze_invalid_video_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"x")
@@ -590,6 +614,18 @@ def test_analyze_model_resolution_error_exits_2(
     result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
     assert result.exit_code == 2
     assert "error: pitch_revision is not pinned" in result.output
+    assert not out.exists()
+
+
+def test_analyze_exits_2_when_the_weights_cannot_be_downloaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = WeightsDownloadError("cannot download user/repo@abc: ConnectError: no route to host")
+    _patch_pipeline(monkeypatch, _never_called, error)
+    out = tmp_path / "o"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 2
+    assert f"error: {error}" in result.output
     assert not out.exists()
 
 
@@ -774,13 +810,29 @@ def test_worker_survives_a_failing_startup_purge(
     assert calls.events == ["download", "worker", "work"]
 
 
-@pytest.mark.parametrize("command", ["api", "worker"])
-def test_service_commands_exit_2_on_invalid_settings(
-    monkeypatch: pytest.MonkeyPatch, command: str
+@pytest.mark.parametrize("command", ["analyze", "api", "render-demo", "worker"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("FUTBOL_EYE_QUEUE__PURGE_INTERVAL_S", "-5"),
+        ("FUTBOL_EYE_PIPELINE", "{not json"),
+        ("FUTBOL_EYE_CONFIG_FILE", "missing.yaml"),
+        ("FUTBOL_EYE_CONFIG_FILE", "broken.yaml"),
+    ],
+)
+def test_commands_exit_2_on_invalid_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, name: str, value: str
 ) -> None:
-    monkeypatch.setenv("FUTBOL_EYE_QUEUE__PURGE_INTERVAL_S", "-5")
+    monkeypatch.chdir(tmp_path)
+    Path("broken.yaml").write_text("pipeline: [1", encoding="utf-8")
+    monkeypatch.setenv(name, value)
     monkeypatch.setattr("futbol_eye.config.load_settings", Settings)
-    result = CliRunner().invoke(app, [command])
+    catalog = Path(__file__).parents[2] / "demo" / "clips.yaml"
+    args = {
+        "analyze": [str(_video(tmp_path)), "--out", "out"],
+        "render-demo": ["--catalog", str(catalog), "--sources", "sources", "--out", "out"],
+    }
+    result = CliRunner().invoke(app, [command, *args.get(command, [])])
     assert result.exit_code == 2
     assert "invalid configuration" in result.output
     assert "Traceback" not in result.output

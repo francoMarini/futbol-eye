@@ -17,8 +17,8 @@ import pytest
 
 from futbol_eye.config import ModelsConfig
 from futbol_eye.domain.artifacts import ArtifactName
-from futbol_eye.domain.types import HomographyStatus, Role
-from futbol_eye.render.schemas import RadarDoc, StatsDoc
+from futbol_eye.domain.types import Role
+from futbol_eye.render.schemas import StatsDoc
 
 pytestmark = pytest.mark.e2e
 
@@ -171,20 +171,13 @@ def _ffprobe(video: bytes) -> dict[str, Any]:
     return dict(stream)
 
 
-def _report(radar: RadarDoc, stats: StatsDoc) -> None:
+def _report(stats: StatsDoc) -> None:
     """Print how the pinned weights did on this footage. Information, not a gate."""
-    n = len(radar.frames)
-    statuses = Counter(frame.status for frame in radar.frames)
-    with_homography = n - statuses[HomographyStatus.LOST]
     print("\n--- fixture clip results ---")
     print(
         f"tracks by role: { {str(k): v for k, v in Counter(t.role for t in stats.tracks).items()} }"
     )
     print(f"tracks by team: {dict(Counter(t.team for t in stats.tracks))}")
-    print(f"frames with a homography: {with_homography}/{n} = {with_homography / n:.0%}")
-    print(f"homography status: { {str(k): v for k, v in statuses.items()} }")
-    print(f"radar players per frame: {sum(len(f.players) for f in radar.frames) / n:.1f}")
-    print(f"frames with the ball on the radar: {sum(f.ball is not None for f in radar.frames)}/{n}")
     print(f"possession: {stats.possession}")
     print(f"processing time: {stats.processing_seconds:.1f} s")
 
@@ -203,24 +196,22 @@ def test_upload_that_is_not_a_video_is_rejected(client: httpx2.Client) -> None:
 def test_submit_clip_and_get_artifacts(client: httpx2.Client, first_run: _Run) -> None:
     job = first_run.job
     assert job["progress"] == 100
-    assert set(job["artifacts"]) == {name.value for name in ArtifactName}
+    assert set(job["artifacts"]) == {ArtifactName.ANNOTATED, ArtifactName.STATS}
     files: dict[str, bytes] = {}
     for name, url in job["artifacts"].items():
         response = client.get(url)
         assert response.status_code == 200, name
         files[name] = response.content
 
-    radar = RadarDoc.model_validate_json(files[ArtifactName.RADAR])
     stats = StatsDoc.model_validate_json(files[ArtifactName.STATS])
-    _report(radar, stats)
+    _report(stats)
 
-    assert radar.fps == pytest.approx(CLIP_FPS)
-    assert len(radar.frames) == CLIP_FRAMES
     assert stats.clip.fps == pytest.approx(CLIP_FPS)
     assert (stats.clip.width, stats.clip.height) == CLIP_SIZE
     models = ModelsConfig()
     assert stats.models.detector == f"{models.detector_repo}@{models.detector_revision}"
-    assert stats.models.pitch == f"{models.pitch_repo}@{models.pitch_revision}"
+    assert stats.models.pitch == "disabled"
+    assert all(t.distance_m is None and t.max_speed_kmh is None for t in stats.tracks)
 
     players = {t.track_id: t.team for t in stats.tracks if t.role is Role.PLAYER}
     assert len(players) >= MIN_PLAYER_TRACKS
@@ -231,7 +222,11 @@ def test_submit_clip_and_get_artifacts(client: httpx2.Client, first_run: _Run) -
     assert (video["width"], video["height"]) == CLIP_SIZE
     assert video["avg_frame_rate"] == "25/1"
     assert int(video["nb_read_frames"]) == CLIP_FRAMES
-    assert files[ArtifactName.HEATMAP].startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_radar_is_not_found_without_the_pitch_model(client: httpx2.Client, first_run: _Run) -> None:
+    response = client.get(f"/v1/jobs/{first_run.job['job_id']}/artifacts/{ArtifactName.RADAR}")
+    assert response.status_code == 404
 
 
 def test_compiled_code_is_cached_on_the_shared_volume(first_run: _Run) -> None:

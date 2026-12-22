@@ -11,18 +11,22 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from futbol_eye.ball.recovery import BallTrack, interpolate_gaps, reject_outliers
+from futbol_eye.ball.path import choose_ball_path
+from futbol_eye.ball.recovery import BallTrack, interpolate_gaps
 from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, bottom_center
+from futbol_eye.domain.types import FloatArray, HomographyStatus, KitColor, Role, bottom_center
 from futbol_eye.io.video import iter_frames
 from futbol_eye.metrics.kinematics import TrackSeries, speeds_kmh
 from futbol_eye.metrics.possession import PlayerSnapshot, PossessionTracker
 from futbol_eye.metrics.summary import ClipStats, build_clip_stats
-from futbol_eye.pipeline.scan import Scan
+from futbol_eye.pipeline.scan import Scan, project_on_ground
 from futbol_eye.pipeline.types import PipelineComponents
+from futbol_eye.render.palette import TeamColors
 from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
 from futbol_eye.teams.goalkeepers import assign_goalkeepers
+from futbol_eye.teams.kit_color import team_kit_colors
+from futbol_eye.teams.roles import find_referees, teams_from_kits, track_roles
 
 _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 
@@ -31,26 +35,43 @@ _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 class Analysis:
     """Per-clip results needed by pass 2 and the output documents.
 
+    `roles` and `teams` are those of `TeamFit`.
+    `team_colors` are the BGR colours teams 0 and 1 are drawn in.
     `speeds[i]` maps track id to the shown speed (km/h) in frame i; hidden speeds are absent.
     `possession[i]` is the team in possession in frame i, None before anyone had the ball.
+    `ball_owners[i]` is the track id of the player who has the ball in frame i, None when nobody
+    is near it.
     """
 
     roles: dict[int, Role]
     teams: dict[int, int]
+    team_colors: TeamColors
     series: dict[int, TrackSeries]
     speeds: list[dict[int, float]]
     ball: BallTrack
     possession: list[int | None]
+    ball_owners: list[int | None]
     stats: ClipStats
 
 
-def track_roles(scan: Scan) -> dict[int, Role]:
-    """The most frequent role of each track (ties go to the role seen first)."""
-    counts: dict[int, Counter[Role]] = {}
+def role_votes(scan: Scan) -> dict[int, Counter[Role]]:
+    """How many frames each track was read as each role in."""
+    votes: dict[int, Counter[Role]] = {}
     for rec in scan.records:
         for tid, role in zip(rec.tracks.track_ids, rec.tracks.roles, strict=True):
-            counts.setdefault(int(tid), Counter())[role] += 1
-    return {tid: c.most_common(1)[0][0] for tid, c in counts.items()}
+            votes.setdefault(int(tid), Counter())[role] += 1
+    return votes
+
+
+def kit_votes(scan: Scan) -> dict[int, Counter[KitColor]]:
+    """How many boxes of each track were read in each shirt colour."""
+    votes: dict[int, Counter[KitColor]] = {}
+    for rec in scan.records:
+        for tid, kit in zip(rec.tracks.track_ids, rec.kit_colors, strict=True):
+            count = votes.setdefault(int(tid), Counter())
+            if kit is not None:
+                count[kit] += 1
+    return votes
 
 
 def build_series(scan: Scan) -> dict[int, TrackSeries]:
@@ -131,22 +152,42 @@ def _mean_positions(
     return out
 
 
+@dataclass(frozen=True)
+class TeamFit:
+    """Role of every track, team of every player and goalkeeper track, kit colour of each team."""
+
+    roles: dict[int, Role]
+    teams: dict[int, int]
+    kits: dict[int, KitColor]
+
+
 def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     video: Path,
     scan: Scan,
-    roles: Mapping[int, Role],
     series: Mapping[int, TrackSeries],
     components: PipelineComponents,
     cfg: PipelineConfig,
+    fps: float,
     on_progress: Callable[[float], None],
-) -> dict[int, int]:
-    """Team of every player and goalkeeper track.
+) -> TeamFit:
+    """Decide the role and the team of every track.
 
-    Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
-    players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
-    lacks a reliable pitch position. When no player gets a team (no players, or no usable
-    crops), goalkeepers get team 0, like every track of a degenerate clustering.
+    The role is the track's majority role, except for players that `find_referees` recovers as
+    referees. That happens after the clustering and the kit vote, which it does not change, and
+    before the goalkeepers' teams: like any referee, they count for no team there.
+
+    Players are clustered from torso crops of sampled frames. Then `teams_from_kits` moves those
+    who clearly wear the other team's kit, before the goalkeepers' teams, which depend on where
+    each team's players are. Goalkeepers take the team whose players' pitch centroid is nearest,
+    or image centroid when any goalkeeper or every player lacks a reliable pitch position. When no
+    player has a team (no players, no usable crops, or all recovered as referees), goalkeepers get
+    team 0, like every track of a degenerate clustering.
+    The teams' kit colours come from the clustering and the players' crops alone; a team without a
+    usable crop has none. `teams_from_kits` and `find_referees` look at the shirt colour of every
+    box instead, read in pass 1.
     """
+    votes = role_votes(scan)
+    roles = track_roles(votes)
     players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
     sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
     crops = _collect_crops(video, scan, sample, cfg, on_progress)
@@ -158,6 +199,11 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
         degenerate_rtol=cfg.teams.degenerate_embedding_rtol,
     )
     teams = clusterer.fit_predict_tracks(crops)
+    kits = team_kit_colors(crops, teams, cfg.teams)
+    colors = kit_votes(scan)
+    teams = teams_from_kits(teams, colors, kits, cfg.teams)
+    recovered = find_referees(votes, colors, kits, fps, cfg.teams)
+    teams = {tid: team for tid, team in teams.items() if tid not in recovered}
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
     if keepers and not teams:
         # No player team to join (Review Focus 3): every track gets team 0.
@@ -170,20 +216,34 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
             gk_m = _mean_positions(scan, series, keepers, pitch=False)
             pl_m = _mean_positions(scan, series, teamed, pitch=False)
         teams.update(assign_goalkeepers(gk_m, pl_m, teams))
-    return teams
+    return TeamFit(roles=roles | dict.fromkeys(recovered, Role.REFEREE), teams=teams, kits=kits)
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:
-    """Selected ball per frame, outliers removed, short gaps filled, never across a cut."""
-    width, height = scan.frame_size
-    raw = BallTrack(
-        image_xy=np.array([r.ball_image for r in scan.records]),
-        pitch_xy=np.array([r.ball_pitch for r in scan.records]),
-        interpolated=np.zeros(len(scan.records), dtype=np.bool_),
+    """Most plausible ball path of each shot, short gaps filled.
+
+    A gap is filled only inside one chain of the path: never across a scene cut, nor where the
+    path broke and started again elsewhere.
+
+    The pitch position is that of the chosen candidate, NaN without a homography.
+    """
+    records, breaks = scan.records, scan.breaks
+    path = choose_ball_path(
+        [r.ball_candidates for r in records], fps, math.hypot(*scan.frame_size), cfg.ball, breaks
     )
-    breaks = scan.breaks
-    clean = reject_outliers(raw, fps, math.hypot(width, height), cfg.ball, breaks)
-    return interpolate_gaps(clean, fps, cfg.ball, breaks)
+    margin = cfg.pitch.horizon_margin_rel
+    pitch = np.concatenate(
+        [
+            project_on_ground(r.homography, xy[None, :], scan.frame_size, margin)
+            for r, xy in zip(records, path.image_xy, strict=True)
+        ]
+    )
+    chosen = BallTrack(
+        image_xy=path.image_xy,
+        pitch_xy=pitch,
+        interpolated=np.zeros(len(records), dtype=np.bool_),
+    )
+    return interpolate_gaps(chosen, fps, cfg.ball, breaks | path.restarts)
 
 
 def _possession(
@@ -192,9 +252,11 @@ def _possession(
     teams: Mapping[int, int],
     roles: Mapping[int, Role],
     cfg: PipelineConfig,
-) -> list[int | None]:
+) -> tuple[list[int | None], list[int | None]]:
+    """The team in possession and the track id of the ball's owner, one entry per frame."""
     tracker = PossessionTracker(cfg.metrics)
-    out: list[int | None] = []
+    in_possession: list[int | None] = []
+    owners: list[int | None] = []
     for i, rec in enumerate(scan.records):
         feet = bottom_center(rec.tracks.xyxy)
         players = [
@@ -210,14 +272,16 @@ def _possession(
             and roles.get(int(tid)) in _TEAM_ROLES
             and rec.tracks.xyxy[k, 3] > rec.tracks.xyxy[k, 1]
         ]
-        out.append(tracker.update(ball.pitch_xy[i], ball.image_xy[i], players))
-    return out
+        in_possession.append(tracker.update(ball.pitch_xy[i], ball.image_xy[i], players))
+        owners.append(tracker.owner_id)
+    return in_possession, owners
 
 
 def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     scan: Scan,
     roles: dict[int, Role],
     teams: dict[int, int],
+    team_colors: TeamColors,
     series: dict[int, TrackSeries],
     fps: float,
     cfg: PipelineConfig,
@@ -231,14 +295,16 @@ def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
         for frame, v in zip(s.frames, speeds_kmh(s, fps, cfg.metrics), strict=True):
             if math.isfinite(v):
                 speeds[int(frame)][tid] = float(v)
-    possession = _possession(scan, ball, teams, roles, cfg)
+    possession, ball_owners = _possession(scan, ball, teams, roles, cfg)
     stats = build_clip_stats(series, teams, roles, possession, fps, cfg.metrics)
     return Analysis(
         roles=roles,
         teams=teams,
+        team_colors=team_colors,
         series=series,
         speeds=speeds,
         ball=ball,
         possession=possession,
+        ball_owners=ball_owners,
         stats=stats,
     )

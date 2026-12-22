@@ -1,0 +1,36 @@
+{
+  "clips": [
+    {
+      "slug": "one",
+      "title": "Alfa - Beta 1-0, first half",
+      "match": "Alfa v Beta",
+      "source_url": "https://example.org/one",
+      "attribution": "Alfa <b>TV</b>",
+      "license": "CC-BY-3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "video": "clips/one/annotated.webm",
+      "stats": "clips/one/stats.json",
+      "poster": "clips/one/poster.jpg",
+      "processing_seconds": 411.6
+    },
+    {
+      "slug": "two",
+      "title": "Gamma - Delta 2-2, second half",
+      "match": "Gamma v Delta",
+      "source_url": "https://example.org/two",
+      "attribution": "Gamma Media",
+      "license": "CC-BY-3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "video": "clips/two/annotated.webm",
+      "stats": "clips/two/stats.json",
+      "poster": "clips/two/poster.jpg",
+      "processing_seconds": 398.2
+    }
+  ],
+  "generated_at": "2026-12-22T10:00:00Z",
+  "models": {
+    "detector": "d",
+    "pitch": "disabled",
+    "siglip": "s"
+  }
+}

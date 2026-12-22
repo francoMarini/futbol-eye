@@ -134,6 +134,38 @@ def test_sticky_across_empty_frames_and_changes_on_new_owner() -> None:
     assert t.update(_xy(20.0, 1.0), None, [_player(2, 1, (20.0, 1.0))]) == 1
 
 
+def test_owner_is_the_nearest_player_in_reach() -> None:
+    t = PossessionTracker(CFG)
+    assert t.owner_id is None  # before any frame
+    players = [_player(7, 0, (10.0, 10.0)), _player(8, 1, (10.5, 10.0))]
+    assert t.update(_xy(10.4, 10.0), None, players) == 1
+    assert t.owner_id == 8
+
+
+def test_owner_in_pixel_mode() -> None:
+    t = PossessionTracker(CFG)
+    assert t.update(None, _xy(5.0, 0.0), [_player(7, 0, None, box_h=100.0)]) == 0
+    assert t.owner_id == 7
+
+
+def test_nobody_owns_the_ball_during_a_pass_while_the_team_stays() -> None:
+    t = PossessionTracker(CFG)
+    passer, receiver = _player(1, 1, (10.0, 10.0)), _player(2, 1, (30.0, 10.0))
+    seen = []
+    for x in (10.0, 20.0, 30.0):
+        team = t.update(_xy(x, 10.0), None, [passer, receiver])
+        seen.append((team, t.owner_id))
+    assert seen == [(1, 1), (1, None), (1, 2)]
+
+
+def test_nobody_owns_a_missing_ball_while_the_team_stays() -> None:
+    t = PossessionTracker(CFG)
+    players = [_player(1, 1, (10.0, 10.0))]
+    t.update(_xy(10.0, 10.0), None, players)
+    assert t.update(None, None, players) == 1
+    assert t.owner_id is None
+
+
 @pytest.mark.parametrize("height", [0.0, -5.0, float("nan"), float("inf")])
 def test_rejects_non_positive_box_height(height: float) -> None:
     with pytest.raises(ValueError, match="box_height_px"):

@@ -1,0 +1,47 @@
+# Licensed clips of the public demo. Attribution and changes: CREDITS.md.
+# The segments are the assets <slug>.mp4 of the pre-release demo-clips-v1 of this repository:
+# https://github.com/francoMarini/futbol-eye/releases/tag/demo-clips-v1
+# Each was made from the 720p transcode on Wikimedia Commons with:
+#   ffmpeg -ss <start_s> -i <720p webm> -t <duration_s> -an -vf scale=-2:720 \
+#     -c:v libx264 -preset veryfast -crf 18 <slug>.mp4
+# Approved alternates, not rendered: bilje (start 822 s), sampion (start 240 s).
+- slug: dob
+  title: "2. SNL - 27. krog - Nafta 1903 0-0 (0-0) Roltek Dob - 1. polčas"
+  match: "Nafta 1903 v Roltek Dob"
+  source_url: "https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm"
+  sha256: fbd7b1f277d8e797687eb8e26e8569f98d464468f1d5594e62c15b138aaccca9
+  start_s: 324
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: ilirija
+  title: "2. SNL - 30. krog - Nafta 1903 5-0 (2-0) Ilirija 1911 - 1. polčas"
+  match: "Nafta 1903 v Ilirija 1911"
+  source_url: "https://commons.wikimedia.org/wiki/File:2._SNL_-_30._krog_-_Nafta_1903_5-0_(2-0)_Ilirija_1911_-_1._pol%C4%8Das.webm"
+  sha256: 2298e2eebeff6aeeea3a5f380fb4c01e79fb663fa77027532caf94034ac52424
+  start_s: 78
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: bravo
+  title: "NK Bravo - NK Nafta 1903 2-1 - 1. polčas"
+  match: "Bravo v Nafta 1903"
+  source_url: "https://commons.wikimedia.org/wiki/File:NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm"
+  sha256: 0b21171d29f2cd786834f0ddc677633e5669b2cc3177f07b90670d56458851e0
+  start_s: 1134
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: beltinci
+  title: "2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas"
+  match: "Nafta 1903 v Beltinci"
+  source_url: "https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm"
+  sha256: 25bea5a662bda3e369eb3634d890cd01ec638917606479f60bc88bd8cc3a30ed
+  start_s: 2688
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"

@@ -1,6 +1,7 @@
 # FutbolEye — Design
 
-- **Status:** Approved by the owner on 2026-12-21
+- **Status:** Approved by the owner on 2026-12-21. Amended on 2026-12-22: the pitch model is off by
+  default and the demo has no radar (owner decision, ADR 0012)
 - **Date:** 2026-12-21
 - **Owner:** Franco Marini (`francoMarini` on GitHub)
 - **Repository (to be created in phase 2):** `github.com/francoMarini/futbol-eye`
@@ -11,8 +12,8 @@ FutbolEye (`futbol-eye`) is an open-source computer-vision system that analyses 
 televised football matches. It produces:
 
 - an annotated video,
-- a synchronised 2D top-down pitch view (the "radar"),
-- an end-of-clip statistics summary.
+- an end-of-clip statistics summary,
+- optionally, with the experimental pitch model, a 2D top-down pitch view (the "radar").
 
 The project is a **portfolio piece** for a technical audience: recruiters, hiring managers,
 senior engineers and tech leads arriving from LinkedIn. They judge it from the repository
@@ -33,9 +34,11 @@ first, so engineering quality matters more than a spectacular demo:
 2. **Tracking.** People keep stable IDs over time.
 3. **Teams.** Players are assigned to teams without supervision.
 4. **Ball recovery.** Short gaps in ball detection are filled by interpolation.
-5. **Pitch localisation.** A per-frame homography from the image to pitch metres.
-6. **Metrics.** Speed, distance, possession and heatmaps.
-7. **Rendering.** The annotated video, the radar data and the summary assets.
+5. **Pitch localisation (experimental, off by default).** A per-frame homography from the image to
+   pitch metres.
+6. **Metrics.** Possession and visible time. With the pitch model, also speed, distance and heatmaps.
+7. **Rendering.** The annotated video and the statistics. With the pitch model, also the radar data
+   and the heatmaps.
 8. **Library and CLI.** `futbol_eye` is a typed Python library with a CLI.
 9. **Service.** A FastAPI service plus RQ workers, run as one Docker image under docker compose.
 10. **Reproducible training.** Training on Google Colab (free tier), with configs in files,
@@ -118,28 +121,24 @@ conditions:
 
 | # | Source | Licence | Notes |
 |---|---|---|---|
-| 1–3 | NK Nafta 1903, 2.SNL 2018-19 full halves on Wikimedia Commons, e.g. `File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._polčas.webm`, from 3 different matches (category "Videos of association football in Slovenia") | CC BY 3.0, attribution "NK Nafta 1903" plus the source link | 1440p club recordings. The Commons licence review is pending: re-check before publishing |
-| 4 | DVIDS, 2023 DoD Armed Forces Soccer Tournament, Marine Corps vs Air Force (`dvidshub.net/webcast/31588`) | Public domain (US Government work) | Add the DVIDS "no DoD endorsement" disclaimer |
+| 1–4 | NK Nafta 1903 first-team matches of 2018-19 on Wikimedia Commons, from 4 different matches (category "Videos of association football in Slovenia") | CC BY 3.0, attribution "NK Nafta 1903" plus the source link | Mostly 1440p club recordings. The Commons licence review is pending: re-check before publishing. No youth matches: they show minors |
 
 - **Format:** each clip is a 15–20 s segment at 720p, cut from the source.
-- **Selection:** before final selection the builder looks at each candidate (Commons and DVIDS
+- **Selection:** before final selection the builder looks at each candidate (Commons
   pages, preview frames) to confirm a broadcast-like elevated wide camera. The owner approves
   the final segment list.
-- **What gets republished:** only the annotated outputs and the trimmed segments. Raw source
-  videos are downloaded at render time by the `render-demo` workflow and are not committed.
+- **What gets republished:** only the annotated outputs and the trimmed segments. The
+  segments are assets of the pre-release `demo-clips-v1` of the repository, and `demo/clips.yaml`
+  pins their sha256. The full source videos are neither committed nor downloaded by a workflow.
 - **Credits:** each clip's licence URL and attribution string go in `CREDITS.md` and appear
   under each clip in the Space.
 - **Excluded:** CC BY-SA sources (to avoid share-alike on outputs), DFL and SoccerNet footage
   (redistribution forbidden or under NDA), and stock sites (no "standalone redistribution").
-- **Go/no-go checkpoint (owner decision).**
-  - Before the Space is built, `render-demo` reports per clip the **share of frames with a
-    reliable homography**. The threshold is **≥ 60 %**.
-  - A clip below the threshold is replaced by a segment from another Nafta match where the
-    pitch markings are more visible.
-  - A clip with a mostly empty radar is never published.
-  - If the alternates also fail, the owner decides at that point whether to label ~50 Nafta
-    frames (CC BY 3.0, using the 4–6-click homography tool) and add them to keypoint
-    training. This is not planned up front.
+- **Go/no-go checkpoint: failed on 2026-12-22.** The threshold was a reliable homography in at least
+  60 % of a clip's frames. None of 19 matches reached it, and the best windows showed wrong pitch
+  lines. The owner chose a demo without the radar (ADR 0012). The DVIDS match was dropped: it is
+  played on an American football field.
+- **Approval replaces the gate:** the owner looks at every rendered clip before it is published.
 - **Known risk: domain shift.** The models train on Bundesliga TV broadcasts but run in the
   demo on lower-league club footage. The README states this limitation. Official metrics are
   the ones on the Roboflow test split.
@@ -165,7 +164,7 @@ conditions:
 | Ball detection | Single detector at 1280 · second ball-only model with slicing | **Single detector, YOLO26s at 1280** | Slicing costs 4–9× more on CPU. Gaps are covered by interpolation and ball recall is reported |
 | Weights delivery | Baked into the image · downloaded from HF Hub at a pinned revision | **Download, pinned revision, cache volume** | Code and model lifecycles stay separate, and the image stays small |
 | Demo hosting | Docker Space · Gradio Space · Static Space | **Static Space** | The only free option. It also gives full design control |
-| Radar in the demo | Pre-rendered second video · canvas drawn from JSON | **Canvas from JSON** | Crisp at any size, KB instead of MB, exact sync, and it shows the camera trapezoid |
+| Radar in the demo | Label footage and retrain · retrain only · no radar | **No radar** | The pitch model does not generalise to the demo footage (ADR 0012) |
 | Demo rendering | Colab GPU · local · GitHub Actions `workflow_dispatch` | **GitHub Actions `render-demo`** | Proves the CPU path with the real image. Reproducible, with no Colab quota or laptop use |
 | Task runner | Makefile · justfile | **Makefile** | Already present on macOS and on runners, so contributors install nothing extra |
 
@@ -190,7 +189,7 @@ flowchart LR
 - Redis uses the official image.
 - Scaling is shown with `docker compose up --scale worker=3`.
 - The image is built in CI and published to GHCR:
-  - `:edge` from `main`;
+  - `:edge` and `:sha-<short>` from `main`;
   - `:vX.Y.Z` from SemVer tags.
 - The Static Space never runs the API/worker stack. The README explains this with the diagram
   above.
@@ -207,7 +206,7 @@ futbol-eye/
 │   ├── detection/           # Detector protocol + Ultralytics adapter
 │   ├── tracking/            # Tracker protocol + trackers.ByteTrackTracker adapter
 │   ├── teams/               # TeamClassifier: embedder protocol, SigLIP adapter, UMAP+KMeans, voting, GK resolution
-│   ├── ball/                # selection, outlier rejection, interpolation
+│   ├── ball/                # most plausible path over all candidates, interpolation
 │   ├── pitch/               # pitch model (32 kpts, 105×68 m), keypoint adapter, homography, quality, smoothing, scene cuts
 │   ├── metrics/             # speed, distance, possession, heatmap
 │   ├── render/              # annotators, possession bar, H.264 encoding, radar.json, heatmap.png, stats.json
@@ -238,8 +237,8 @@ protocols/adapters split holds.
 - **Extra `ml`:** torch (CPU wheels from the PyTorch index), ultralytics, transformers,
   umap-learn, trackers.
 - **Extra `train`:** roboflow, wandb, huggingface_hub.
-- **Dev group:** ruff, mypy, pytest, pytest-cov, hypothesis, pre-commit, Playwright (for the
-  single Space smoke test).
+- **Dev group:** ruff, mypy, pytest, pytest-cov, hypothesis, pre-commit.
+- **Space group:** Playwright, for the smoke test of the static page only.
 
 Heavy modules are imported only inside adapters, so `import futbol_eye` and the core tests
 work without the `ml` extra.
@@ -260,6 +259,23 @@ values below are initial defaults.
 - Its thresholds (e.g. `high_conf_det_threshold`) come from config.
 - It sits behind a `Tracker` protocol, so a fallback adapter can be swapped in.
 - The package version is pinned.
+- **Switched ids:** when two people cross, the tracker may carry an id over to the other person. A
+  track is split where its shirt colour changes, right after pass 1, so every later step and every
+  output sees only the split ids.
+  - Pass 1 reads the kit colour (§7.3) of every tracked box in every frame.
+  - Only the clip's kits vote: the two most common colours over the boxes not read as referee, and
+    each colour worn by at least 1 s worth of the boxes read as referee and at least 10% of them.
+  - The change point maximises the sum of the two sides' majority counts, with at least 0.6 s of
+    voting boxes per side (ties: the earliest). The track is split there if the two majority colours
+    differ and each covers at least 70% of its side. Each part is searched again.
+  - The 0.6 s is not a strict minimum: up to 30% of a side may be in another kit, so a switch seen
+    for about 0.42 s can still split, a few frames off.
+  - The first part keeps the id, later parts get new ones. A part starts at its first voting box.
+  - This is a heuristic tuned on six clips. It cannot see switches between two people of the same
+    team, and can miss a switch near the end of a track or a visit to another person and back.
+    A goalkeeper's shirt is normally not one of the clip's kits, so his boxes abstain and a switch
+    between him and a player is not seen; the same holds for a referee whom the detector almost
+    never reads as one.
 
 ### 7.3 Team assignment
 
@@ -268,22 +284,64 @@ values below are initial defaults.
 - **Fitting:**
   - The model is fitted per clip on crops sampled from tracks (about 5 crops per track).
   - It then predicts per crop, and a **majority vote per track** gives each track a team.
+- **Clear shirt colour:** the clustering can give a track another team on another machine, even with
+  the same seed. After the kit colours are voted (see below), a player track whose most common
+  shirt colour is one team's kit, in at least half of its boxes with a colour, takes that team.
+  - The other tracks keep the team of the clustering, and so can still change between machines.
+  - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
+    between colours counts as no colour.
+  - It comes before the recovered referees and the goalkeepers.
 - **Goalkeepers:** assigned to the team whose players' pitch centroid is nearest. This falls
   back to image-space centroids when the homography is unavailable.
-- **Referees:** excluded by class.
+- **Roles:** a track takes the majority of the detector's per-frame roles. Referee tracks are not
+  clustered and have no team.
+- **Recovered referees:** the detector reads some referees mostly as players. After team fitting, a
+  player track becomes a referee when both hold:
+  - its most common shirt colour is neither team's and covers at least half of its boxes with a
+    colour, over all its frames (an empty crop has no colour and does not count);
+  - at least 5% of its frames were read as referee, or a majority-referee track seen for at least
+    1 s has the same most common colour.
+  - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
+    between kit colours counts as no colour. Goalkeeper tracks never change.
+  - A recovered referee is a referee in every output. The clusters and the kit vote are
+    decided before, so the other players keep their team. Goalkeepers are assigned after, from
+    the centroids of the remaining players.
+  - This is a heuristic tuned on six clips. Known failure: a goalkeeper read as a player, in the
+    referee's colour, becomes a referee.
+- **Kit colour:** each team gets a named kit colour (black, white, red, orange, yellow, green,
+  blue or purple).
+  - Every torso crop of an outfield player votes with the median colour of its centre, mapped to
+    the nearest name in HSV. The edge of the crop is left out: it holds grass and the head.
+  - The most voted name wins. Goalkeepers do not vote. Which team is
+    number 0 or 1 does not depend on it.
 - **Tests:** an injected fake embedder makes CI deterministic and avoids the ~800 MB SigLIP
   download in unit tests.
 
 ### 7.4 Ball recovery
 
-- **Selection:** the highest-confidence `ball` detection per frame.
-- **Outliers:** jumps implying a ball speed above the configured maximum are rejected.
+- **Candidates:** pass 1 keeps every `ball` detection of each frame. The most confident one is
+  often a bright shoe, while the real ball is usually another candidate of the same frame.
+- **Path:** after pass 1, dynamic programming picks at most one candidate per frame: the
+  best-scoring path over each shot.
+  - Confidence above 0.2 adds to the score. Image speed above 0.1 frame diagonals per second and
+    skipped frames cost.
+  - Two linked candidates are at most 1 s apart and at most 0.75 frame diagonals per second fast.
+  - The path may break and start again elsewhere for a fixed cost.
+  - Scores are weighted by the frame duration, so they do not depend on the frame rate.
+  - It works in image space, with or without the pitch model. No link crosses a scene cut.
+  - The settings were tuned on three clips and checked by eye on three others (ADR 0006).
+- **Pitch position:** the chosen candidate, projected when there is a homography.
 - **Gaps:** gaps of up to ~1 s are interpolated linearly in image space and in pitch space when
-  available. Longer gaps stay empty.
-- **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the trail
-  draws them fainter.
+  available. Longer gaps stay empty, and so do gaps across a scene cut or across a place where
+  the path breaks and starts again elsewhere.
+- **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the
+  ball marker is dimmer on them.
 
-### 7.5 Pitch localisation
+### 7.5 Pitch localisation (experimental)
+
+Off by default (`models.pitch_enabled`, ADR 0012). This section describes the behaviour when it is on.
+When it is off the pipeline runs as in the degraded mode below for the whole clip, and leaves out
+`radar.json` and `heatmap.png`.
 
 - **Pitch model:** the 32 keypoints of the Roboflow pitch configuration, on a FIFA-standard
   105×68 m pitch. Real pitch dimensions may differ, and the README states this.
@@ -291,8 +349,11 @@ values below are initial defaults.
   ≥ 0.5 are kept.
 - **Homography:** needs at least 4 non-collinear points, then `cv2.findHomography` with RANSAC.
 - **Quality gate:**
-  - Measured as the RMS reprojection error in metres plus the inlier count.
-  - A frame below the gate is **unreliable**.
+  - A fit passes only with at least 6 RANSAC inliers, inliers that are at least 60 % of the
+    confident keypoints, and an RMS reprojection error over the inliers of at most 2 m.
+  - 4 inliers are not enough: a homography fits any 4 points exactly, so the error is zero
+    even when the points are wrong.
+  - A frame that fails the gate is **unreliable**.
   - The last good homography is held for at most ~0.5 s, after which the homography is
     **lost**.
 - **Smoothing:**
@@ -304,7 +365,7 @@ values below are initial defaults.
   timers.
 - **Degraded mode:** with no reliable homography the pipeline still completes. Radar positions,
   speed and pitch-space metrics are omitted for those frames, and the job does not fail. This
-  is a tested state, also used by the pre-weights e2e fallback (§11).
+  is a tested state.
 
 ### 7.6 Metrics
 
@@ -322,7 +383,8 @@ values below are initial defaults.
 - **Possession:**
   - The nearest player within 1.5 m of the ball on the pitch gets it. Without a homography,
     a pixel threshold scaled by box height is used instead.
-  - If no player is near, the last team keeps possession.
+  - If no player is near, the last team keeps possession, but no player owns the ball in that
+    frame.
   - Team percentages are computed over frames with assigned possession.
 - **Per-track statistics (owner decision):**
   - Summary rows are **per track, not per real player**. There is no re-identification or
@@ -338,10 +400,20 @@ values below are initial defaults.
 
 | Artifact | Content |
 |---|---|
-| `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), ball trail with interpolated points fainter, and a possession bar |
-| `radar.json` | Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. Schema versioned and validated with pydantic |
-| `stats.json` | Per player: team, visible time, distance, max speed. Per team: possession %. Clip metadata, pipeline and model revisions |
-| `heatmap.png` | Per-team heatmaps on a pitch drawing |
+| `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), a triangle above the ball (dimmer where interpolated), a ring on the ground under the player who has the ball in that frame (none during a pass), and a possession bar |
+| `radar.json` | Only with the pitch model. Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. The team colours of `stats.json`. Schema versioned and validated with pydantic |
+| `stats.json` | Per player: team, visible time, and distance and max speed (null without the pitch model). Per team: possession % and colour (`team_colors`, `#rrggbb`). Clip metadata, pipeline and model revisions |
+| `heatmap.png` | Only with the pitch model. Per-team heatmaps on a pitch drawing |
+
+**Colours:**
+
+- Boxes, labels, the possessor ring and the possession bar use the team's colour: one display
+  colour per kit colour name (§7.3), close to the shirt and readable on grass. Black kits are
+  drawn light grey and green kits bright mint.
+- If both teams get the same name, or a team has no crop, both use a fixed pair: blue for team 0
+  and red for team 1.
+- Referees are magenta, which no kit colour is drawn in.
+- Label text is dark or light, whichever contrasts more with the box colour.
 
 ## 8. Service (API and workers)
 
@@ -385,23 +457,19 @@ values below are initial defaults.
   with the outputs.
 - **Layout:**
   - a clip selector with 4 clips and the licence/attribution under each;
-  - the annotated video and the radar side by side, stacked on mobile;
-  - the summary below: heatmap and statistics table.
-- **Radar:**
-  - A `<canvas>` reads `radar.json` and syncs on `video.currentTime`, including when paused and
-    when seeking.
-  - It draws vector pitch lines, players in team colours, referees in yellow, the ball with its
-    trail, and the semi-transparent camera trapezoid.
+  - the annotated video as the main element;
+  - the summary: possession, and a table of tracks grouped by team with their visible time;
+  - a note that possession is estimated from distances in the image.
 - **Style:** a sober dark "sports broadcast graphics" look:
-  - anthracite background and a desaturated green pitch with thin white lines;
-  - team colours matching the annotated video;
+  - anthracite background;
+  - team colours matching the annotated video, read from `team_colors` in `stats.json`;
   - tabular numerals in the stats;
   - no decorative animation.
 - **Mockup gate:** before implementing the Space, the builder produces a visual mockup with
   fake data and the owner approves it.
-- **The JS stays a thin player.** All projection and metric logic stays in Python. One
+- **The JS stays a thin player.** All metric logic stays in Python. One
   Playwright smoke test runs in CI: it loads the page with fixture data, checks that the
-  canvas draws and that a seek updates the radar.
+  clips, their attributions and the statistics appear, and that switching clip updates them.
 - **README asset:** a GIF generated by `render-demo` with ffmpeg from one clip.
 
 ## 10. Training and evaluation
@@ -434,10 +502,10 @@ values below are initial defaults.
 
 | Workflow | Jobs | Notes |
 |---|---|---|
-| `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate) | Core deps only. A badge per job |
-| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
-| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector and pitch weights |
-| `render-demo.yml` (`workflow_dispatch`) | Download sources, cut segments, run the pipeline in the image, generate the GIF, upload to the Space | Uses the `HF_TOKEN` secret. Records the processing time per clip |
+| `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate), `test-py313` (the same tests on Python 3.13, which Colab runs, without the gate), `space` (Playwright smoke test of the demo page in Chromium) | Core deps only, plus Playwright in `space`. A badge per job |
+| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge` and `:sha-<short>`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
+| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector, with the pitch model disabled as by default; only the integration tests load the pitch weights |
+| `render-demo.yml` (`workflow_dispatch`) | Download the pinned segments from the pre-release `demo-clips-v1`, run the pipeline in the image of the same commit, generate the GIF and keep the site as an artifact. A second run with `publish_run` uploads that artifact to the Space | What is published is what the owner looked at. `HF_TOKEN` reaches only the upload step. Records the processing time per clip |
 | `release.yml` (tags) | Publish the versioned image | — |
 | Dependabot | uv, GitHub Actions, Docker, weekly | — |
 
@@ -499,12 +567,14 @@ values below are initial defaults.
   9. Homography quality gating, corner-based smoothing and degraded mode.
   10. Coverage threshold and adapter exclusions.
   11. Unauthenticated API: scope and what public exposure would need.
+  12. Pitch model off by default, and a demo without a radar.
 - **README** (written in phase 3 with `create-readme`, then `humanizer`): the sections required
   by the brief, real metrics, honest limitations.
   - Single TV camera, so off-screen players are unseen and distances cover visible time only.
   - Domain shift on the demo clips.
-  - Assumed pitch size.
-  - No ground truth for speed or distance.
+  - The pitch model does not generalise to this footage, so it is off by default. The README tells
+    how this was found.
+  - Possession is estimated from image distances and has no ground truth.
 
 ## 14. Phases and milestones
 
@@ -555,7 +625,7 @@ The plan will mark these explicitly.
 | Risk | Mitigation |
 |---|---|
 | DFL provenance of the training data | "Publicly available" wording, ADR, no redistribution, disclosure in the model card |
-| Domain shift hurts demo quality, especially keypoints on club footage | Degraded mode, honest README, pick segments where the pitch markings are visible |
+| Domain shift hurts demo quality, especially keypoints on club footage | It happened: the pitch model is off by default and the demo has no radar (ADR 0012) |
 | Commons licence review of the Nafta files still pending | Re-verify before publishing, and keep alternates from other Nafta matches |
 | `trackers` is beta | Pinned version and the `Tracker` protocol for a quick adapter swap |
 | Runner disk (14 GB) and image size | CPU-only torch, multi-stage image, disk cleanup step, model weights outside the image |

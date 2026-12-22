@@ -11,11 +11,11 @@ from importlib.util import find_spec
 from futbol_eye.config import ModelsConfig, Settings
 from futbol_eye.models.registry import ResolvedModels, resolve_models
 from futbol_eye.pipeline.types import PipelineComponents, pitch_model
-from futbol_eye.pitch.protocols import KeypointDetector, NullKeypointDetector
+from futbol_eye.pitch.protocols import KeypointDetector
 from futbol_eye.tracking.protocols import Tracker
 
 _UNPINNED = "unpinned"
-_NO_PITCH_MODEL = "none (degraded mode)"
+_PITCH_DISABLED = "disabled"
 # The modules of the `ml` extra that the adapters import.
 _ML_MODULES = ("huggingface_hub", "torch", "trackers", "transformers", "ultralytics", "umap")
 # What `SiglipEmbedder` loads: the repo also holds a tokenizer, which it does not use.
@@ -33,7 +33,7 @@ def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
         detector = f"coco:{cfg.coco_detector_file}"
     else:
         detector = f"{cfg.detector_repo}@{cfg.detector_revision}"
-    pitch = _NO_PITCH_MODEL if resolved.pitch is None else f"{cfg.pitch_repo}@{cfg.pitch_revision}"
+    pitch = _PITCH_DISABLED if resolved.pitch is None else f"{cfg.pitch_repo}@{cfg.pitch_revision}"
     siglip = f"{cfg.siglip_repo}@{cfg.siglip_revision or _UNPINNED}"
     return {"detector": detector, "pitch": pitch, "siglip": siglip}
 
@@ -67,8 +67,8 @@ def build_components(settings: Settings) -> PipelineComponents:
     models = settings.models
     pipeline = settings.pipeline
     resolved = resolve_models(models, hub_download)
-    keypoints: KeypointDetector = (
-        NullKeypointDetector()
+    keypoints: KeypointDetector | None = (
+        None
         if resolved.pitch is None
         else UltralyticsKeypointDetector(
             resolved.pitch,

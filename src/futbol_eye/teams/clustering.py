@@ -22,8 +22,9 @@ class TeamClusterer:
     takes the majority label of its crops (ties go to the lowest label).
 
     Team labels are arbitrary: label 0 or 1 carries no meaning (not home/away, not left/right)
-    and is only stable for a given seed and input. When the crops contain fewer distinct
-    embeddings than `n_teams` (identical kits, a single track) every track gets team 0.
+    and is only stable for a given seed and input on one machine. When the crops contain
+    fewer distinct embeddings than `n_teams` (identical kits, a single track) every track gets
+    team 0.
     """
 
     def __init__(

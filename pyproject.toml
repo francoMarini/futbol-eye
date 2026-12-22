@@ -1,7 +1,7 @@
 [project]
 name = "futbol-eye"
 version = "0.1.0"
-description = "Turns short broadcast football clips into an annotated video, a radar and a summary."
+description = "Turns short broadcast football clips into an annotated video and a summary."
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
@@ -55,10 +55,13 @@ dev = [
     "pytest-cov",
     "hypothesis",
     "pre-commit",
-    "playwright",
     "types-pyyaml>=6.0.12.20261220",
     "fakeredis>=2.42.0",
     "httpx2>=2",
+]
+# Only for the smoke test of the static demo page.
+space = [
+    "playwright",
 ]
 
 [build-system]

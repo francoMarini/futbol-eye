@@ -22,10 +22,11 @@ def test_defaults_match_spec() -> None:
     assert p.detection.imgsz == 1280
     assert p.pitch.keypoint_imgsz == 640
     assert p.processing_height == 720
-    assert p.demo_min_reliable_share == 0.60
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.keypoint_box_conf == 0.25
     assert p.pitch.min_points == 4
+    assert p.pitch.min_inliers == 6
+    assert p.pitch.min_inlier_ratio == 0.6
     assert p.pitch.hold_s == 0.5
     assert p.pitch.min_homography_det == 1e-12
     assert p.pitch.collinearity_tol_m == 0.5
@@ -39,6 +40,18 @@ def test_defaults_match_spec() -> None:
     assert p.metrics.summary_min_visible_s == 3.0
     assert p.teams.crops_per_track == 5
     assert p.teams.n_teams == 2
+    assert p.teams.kit_crop_inset_fraction == 0.25
+    assert p.teams.kit_black_max_value == 60
+    assert p.teams.kit_grey_max_saturation == 45
+    assert p.teams.kit_white_min_value == 110
+    assert p.teams.team_kit_min_share == 0.5
+    assert p.teams.referee_kit_min_share == 0.5
+    assert p.teams.referee_min_vote_share == 0.05
+    assert p.teams.referee_min_seen_s == 1.0
+    assert p.tracking.switch_min_side_s == 0.6
+    assert p.tracking.switch_min_side_share == 0.7
+    assert p.tracking.switch_referee_kit_min_s == 1.0
+    assert p.tracking.switch_referee_kit_min_share == 0.1
     assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30
@@ -46,8 +59,13 @@ def test_defaults_match_spec() -> None:
     assert s.models.detector_source == "hub"
     assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
     assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
-    assert p.ball.max_speed_kmh == 162.0
-    assert p.ball.max_outlier_run_s == 0.2
+    assert p.ball.neutral_confidence == 0.2
+    assert p.ball.free_speed_diag_per_s == 0.1
+    assert p.ball.speed_cost == 0.24
+    assert p.ball.skipped_frame_cost == 0.01
+    assert p.ball.max_link_speed_diag_per_s == 0.75
+    assert p.ball.max_link_s == 1.0
+    assert p.ball.restart_cost_s == 0.12
     assert p.detection.conf == 0.1
 
 
@@ -64,6 +82,10 @@ def test_defaults_are_the_published_revisions(model: str, repo: str, revision: s
     assert getattr(models, f"{model}_repo") == repo
     assert pinned == revision
     assert re.fullmatch(r"[0-9a-f]{40}", pinned)
+
+
+def test_pitch_model_is_off_by_default() -> None:
+    assert Settings().models.pitch_enabled is False
 
 
 def test_env_override_nested(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -90,6 +112,11 @@ def test_rejects_out_of_range_colour_channel() -> None:
         RenderConfig(referee_color_bgr=(300, -1, 0))
 
 
+def test_switch_sides_need_more_than_half_in_one_colour() -> None:
+    with pytest.raises(ValidationError):
+        TrackingConfig(switch_min_side_share=0.5)
+
+
 def test_tracking_requires_at_least_one_matched_frame() -> None:
     assert TrackingConfig().minimum_consecutive_frames == 2
     with pytest.raises(ValidationError):
@@ -110,6 +137,16 @@ def test_keypoint_box_conf_bounds_are_inclusive() -> None:
 def test_rejects_min_inliers_below_min_points() -> None:
     with pytest.raises(ValidationError):
         PitchConfig(min_points=6, min_inliers=4)
+
+
+@pytest.mark.parametrize("value", [0.0, 1.1])
+def test_rejects_min_inlier_ratio_out_of_range(value: float) -> None:
+    with pytest.raises(ValidationError, match=r"min_inlier_ratio\n.*(greater|less) than"):
+        PitchConfig(min_inlier_ratio=value)
+
+
+def test_min_inlier_ratio_accepts_one() -> None:
+    assert PitchConfig(min_inlier_ratio=1.0).min_inlier_ratio == 1.0
 
 
 def test_rejects_unknown_field() -> None:

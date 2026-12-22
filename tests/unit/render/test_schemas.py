@@ -17,6 +17,7 @@ from futbol_eye.render.schemas import (
     StatsDoc,
 )
 
+TEAM_COLORS = ("#ffe100", "#008cff")
 POLY = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
 
 
@@ -24,6 +25,7 @@ def _doc() -> RadarDoc:
     return RadarDoc(
         fps=25.0,
         pitch=PitchSize(length_m=105.0, width_m=68.0),
+        team_colors=TEAM_COLORS,
         frames=[
             RadarFrame(
                 t=0.0,
@@ -63,6 +65,7 @@ def test_radar_doc_round_trips_referee_and_unassigned_without_team() -> None:
     doc = RadarDoc(
         fps=25.0,
         pitch=PitchSize(length_m=105.0, width_m=68.0),
+        team_colors=TEAM_COLORS,
         frames=[
             RadarFrame(
                 t=0.0,
@@ -86,7 +89,8 @@ def test_radar_doc_rejects_nan() -> None:
         RadarBall(x=float("inf"), y=0.0, interpolated=False)
     with pytest.raises(ValidationError):
         RadarDoc.model_validate_json(
-            '{"fps": NaN, "pitch": {"length_m": 105, "width_m": 68}, "frames": []}'
+            '{"fps": NaN, "pitch": {"length_m": 105, "width_m": 68}, '
+            '"team_colors": ["#ffe100", "#008cff"], "frames": []}'
         )
 
 
@@ -119,6 +123,7 @@ def test_stats_doc_round_trip_from_clip_stats() -> None:
         stats,
         clip=ClipInfo(duration_s=10.0, fps=25.0, width=1280, height=720),
         models=ModelsInfo(detector="d", pitch="p", siglip="s"),
+        team_colors=TEAM_COLORS,
         pipeline_version="0.1.0",
         processing_seconds=3.5,
     )
@@ -127,6 +132,7 @@ def test_stats_doc_round_trip_from_clip_stats() -> None:
     assert again.possession == {0: 0.6, 1: 0.4}
     assert again.tracks[1].distance_m is None
     assert again.schema_version == "1"
+    assert json.loads(doc.model_dump_json())["team_colors"] == list(TEAM_COLORS)
 
 
 def test_stats_doc_rejects_nan_speed() -> None:
@@ -147,6 +153,14 @@ def test_stats_doc_rejects_nan_speed() -> None:
                     }
                 ],
                 "possession": {},
+                "team_colors": TEAM_COLORS,
                 "processing_seconds": 1.0,
             }
         )
+
+
+@pytest.mark.parametrize("colors", [("#ffe100",), ("ffe100", "#008cff"), ("#FFE100", "#008cff")])
+def test_team_colours_are_two_lower_case_hex_strings(colors: tuple[str, ...]) -> None:
+    raw = {**_doc().model_dump(), "team_colors": colors}
+    with pytest.raises(ValidationError, match="team_colors"):
+        RadarDoc.model_validate(raw)
