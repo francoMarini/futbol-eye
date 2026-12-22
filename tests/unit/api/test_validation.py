@@ -115,3 +115,12 @@ def test_rejections_share_a_base_class() -> None:
     classes = (UnsupportedMediaType, PayloadTooLarge, ClipTooLong, ResolutionTooHigh, InvalidVideo)
     for cls in classes:
         assert issubclass(cls, InputRejected)
+
+
+def test_mixed_case_allowed_media_types_still_match(
+    synthetic_video: SyntheticVideoFactory,
+) -> None:
+    cfg = ApiConfig(allowed_media_types=frozenset({"Video/MP4", " VIDEO/WebM "}))
+    assert cfg.allowed_media_types == {"video/mp4", "video/webm"}
+    validate_video(synthetic_video(), "video/mp4", SMALL, cfg)
+    validate_video(synthetic_video(), "Video/WEBM", SMALL, cfg)

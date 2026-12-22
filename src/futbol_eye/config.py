@@ -12,6 +12,7 @@ from pydantic import (
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import (
@@ -309,13 +310,19 @@ class ModelsConfig(_Frozen):
 
 
 class ApiConfig(_Frozen):
-    max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MB.")
+    max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MiB.")
     max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
     max_input_height: PositiveInt = Field(default=1080, description="Tallest accepted input, px.")
     allowed_media_types: frozenset[str] = Field(
         default=frozenset({"video/mp4", "video/quicktime", "video/webm", "video/x-matroska"}),
-        description="Accepted upload media types, lower-case and without parameters.",
+        description="Accepted upload media types, without parameters; matched case-insensitively.",
     )
+
+    @field_validator("allowed_media_types")
+    @classmethod
+    def _lower_case_media_types(cls, value: frozenset[str]) -> frozenset[str]:
+        """Media types are case-insensitive; uploads are compared in lower case."""
+        return frozenset(media_type.strip().lower() for media_type in value)
 
 
 class QueueConfig(_Frozen):
