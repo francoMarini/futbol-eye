@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -17,6 +18,18 @@ def _isolate_global_state() -> Iterator[None]:
     structlog.reset_defaults()
 
 
+@pytest.fixture(autouse=True)
+def _drop_stdlib_handler() -> Iterator[None]:
+    """Do not leave our root handler bound to a closed capture stream.
+
+    Any test that calls the real `configure_logging` (the logging and CLI tests) installs it.
+    """
+    yield
+    root = logging.getLogger()
+    for handler in [h for h in root.handlers if getattr(h, "_futbol_eye_handler", False)]:
+        root.removeHandler(handler)
+
+
 SyntheticVideoFactory = Callable[..., Path]
 
 
@@ -30,7 +43,7 @@ def synthetic_video(tmp_path: Path) -> SyntheticVideoFactory:
         assert writer.isOpened()
         try:
             for i in range(n_frames):
-                frame = np.full((height, width, 3), 20 + 10 * i, dtype=np.uint8)
+                frame = np.full((height, width, 3), (20 + 10 * i) % 256, dtype=np.uint8)
                 writer.write(frame)
         finally:
             writer.release()

@@ -12,6 +12,7 @@ from pydantic import (
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import (
@@ -20,6 +21,8 @@ from pydantic_settings import (
     SettingsConfigDict,
     YamlConfigSettingsSource,
 )
+
+from futbol_eye.logging import LogLevel
 
 Channel = Annotated[int, Field(ge=0, le=255)]
 BgrColor = tuple[Channel, Channel, Channel]
@@ -307,9 +310,19 @@ class ModelsConfig(_Frozen):
 
 
 class ApiConfig(_Frozen):
-    max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MB.")
+    max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MiB.")
     max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
     max_input_height: PositiveInt = Field(default=1080, description="Tallest accepted input, px.")
+    allowed_media_types: frozenset[str] = Field(
+        default=frozenset({"video/mp4", "video/quicktime", "video/webm", "video/x-matroska"}),
+        description="Accepted upload media types, without parameters; matched case-insensitively.",
+    )
+
+    @field_validator("allowed_media_types")
+    @classmethod
+    def _lower_case_media_types(cls, value: frozenset[str]) -> frozenset[str]:
+        """Media types are case-insensitive; uploads are compared in lower case."""
+        return frozenset(media_type.strip().lower() for media_type in value)
 
 
 class QueueConfig(_Frozen):
@@ -317,7 +330,20 @@ class QueueConfig(_Frozen):
     job_timeout_s: PositiveInt = Field(default=900, description="Hard per-job timeout, s.")
     job_ttl_s: PositiveInt = Field(
         default=86400,
-        description="Seconds a finished job is kept (24 h).",
+        description="Seconds a job is kept while queued, and again once finished (24 h).",
+    )
+    queue_name: str = Field(
+        default="analysis", min_length=1, description="RQ queue shared by the API and the worker."
+    )
+    purge_interval_s: PositiveInt = Field(
+        default=3600,
+        description="Seconds between purges of expired job artifacts in the API process.",
+    )
+    progress_step: float = Field(
+        default=0.01,
+        gt=0,
+        le=1,
+        description="Smallest progress increase written to the job; 1.0 is always written.",
     )
 
 
@@ -347,6 +373,7 @@ class Settings(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     queue: QueueConfig = Field(default_factory=QueueConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    log_level: LogLevel = Field(default="INFO", description="Log level of the api and worker.")
 
     @classmethod
     def settings_customise_sources(
