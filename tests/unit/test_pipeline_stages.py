@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
+from futbol_eye.ball.path import BallCandidates
+from futbol_eye.config import PipelineConfig
 from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, Tracks
-from futbol_eye.pipeline.analysis import build_series, track_roles
+from futbol_eye.pipeline.analysis import build_series, recover_ball, track_roles
 from futbol_eye.pipeline.scan import FrameRecord, Scan, _ShotIds, project_on_ground
 from futbol_eye.pitch.tracker import FrameHomography
 
@@ -27,13 +31,14 @@ def _fh(status: HomographyStatus, matrix: FloatArray | None = H_FULL) -> FrameHo
     return FrameHomography(status, matrix, None, None)
 
 
-def _record(
+def _record(  # noqa: PLR0913 - test helper, every knob is a keyword
     status: HomographyStatus,
     boxes: list[list[float]],
     ids: list[int],
     *,
     cut: bool = False,
     roles: tuple[Role, ...] | None = None,
+    ball: list[tuple[float, float, float]] | None = None,
 ) -> FrameRecord:
     tracks = Tracks(
         xyxy=np.array(boxes, dtype=np.float64).reshape(-1, 4),
@@ -41,12 +46,12 @@ def _record(
         roles=roles or tuple(Role.PLAYER for _ in ids),
         track_ids=np.array(ids, dtype=np.int64),
     )
+    candidates = np.array(ball or [], dtype=np.float64).reshape(-1, 3)
     foot = np.array([[1.0 * k, 2.0] for k in range(len(ids))]).reshape(-1, 2)
     return FrameRecord(
         tracks=tracks,
         foot_pitch=foot,
-        ball_image=np.full(2, np.nan),
-        ball_pitch=np.full(2, np.nan),
+        ball_candidates=BallCandidates(xy=candidates[:, :2], confidence=candidates[:, 2]),
         homography=_fh(status),
         scene_cut=cut,
     )
@@ -123,3 +128,21 @@ def test_ground_projection_without_usable_matrix_is_nan(matrix: FloatArray | Non
     assert np.isnan(out).all()
     empty = project_on_ground(_fh(HomographyStatus.RELIABLE), np.zeros((0, 2)), SIZE, MARGIN)
     assert empty.shape == (0, 2)
+
+
+@pytest.mark.parametrize("status", [HomographyStatus.RELIABLE, HomographyStatus.LOST])
+def test_ball_is_the_path_and_its_pitch_position_is_the_chosen_candidate(
+    status: HomographyStatus,
+) -> None:
+    ball, shoe = (40.0, 48.0, 0.5), (150.0, 90.0, 0.9)
+    seen = [[ball], [ball, shoe], [], [ball], [ball]]
+    records = tuple(_record(status, [], [], ball=b) for b in seen)
+    if status is HomographyStatus.LOST:
+        records = tuple(replace(r, homography=_fh(status, None)) for r in records)
+    track = recover_ball(Scan(records=records, frame_size=SIZE), 25.0, PipelineConfig())
+    np.testing.assert_allclose(track.image_xy, [ball[:2]] * 5)
+    np.testing.assert_array_equal(track.interpolated, [False, False, True, False, False])
+    if status is HomographyStatus.LOST:
+        assert np.isnan(track.pitch_xy).all()
+    else:
+        np.testing.assert_allclose(track.pitch_xy, [[40 * 105 / 160, 48 * 68 / 96]] * 5)

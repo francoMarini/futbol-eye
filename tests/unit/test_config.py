@@ -47,8 +47,13 @@ def test_defaults_match_spec() -> None:
     assert s.models.detector_source == "hub"
     assert s.storage.root == Path.home() / ".cache" / "futbol-eye" / "data"
     assert s.models.cache_dir == Path.home() / ".cache" / "futbol-eye" / "models"
-    assert p.ball.max_speed_kmh == 162.0
-    assert p.ball.max_outlier_run_s == 0.2
+    assert p.ball.neutral_confidence == 0.2
+    assert p.ball.free_speed_diag_per_s == 0.1
+    assert p.ball.speed_cost == 0.24
+    assert p.ball.skipped_frame_cost == 0.01
+    assert p.ball.max_link_speed_diag_per_s == 0.75
+    assert p.ball.max_link_s == 1.0
+    assert p.ball.restart_cost_s == 0.12
     assert p.detection.conf == 0.1
 
 

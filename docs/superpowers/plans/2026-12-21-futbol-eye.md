@@ -460,31 +460,29 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   `tests/unit/ball/test_recovery.py`
 
 **Interfaces:**
-- Consumes: `Detections`, and `BallConfig` (`max_gap_s=1.0`, `max_speed_kmh`,
-  `max_jump_frame_diag_fraction`).
+- Consumes: `Detections`, and `BallConfig` (`max_gap_s=1.0` and the path costs and limits).
 - Produces:
   - `@dataclass(frozen=True) class BallTrack`: `image_xy: FloatArray` (T, 2, NaN where
     missing), `pitch_xy: FloatArray` (T, 2, NaN), `interpolated: NDArray[np.bool_]` (T,).
-  - `def select_ball(dets: Detections) -> FloatArray | None` (the centre of the
-    highest-confidence ball).
-  - `def reject_outliers(track: BallTrack, fps: float, frame_diag: float, cfg: BallConfig) ->
-    BallTrack`. Pitch-space speed is used where available, otherwise an image-space jump
-    threshold.
+  - `def ball_candidates(dets: Detections) -> BallCandidates` (centre and confidence of every
+    ball box).
+  - `def choose_ball_path(frames: Sequence[BallCandidates], fps, frame_diag, cfg, breaks) ->
+    FloatArray` (at most one candidate per frame: the best-scoring path over each shot).
   - `def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack`.
 
 - [ ] **Step 1: Write failing tests:**
-  - `test_select_ball_picks_highest_confidence`;
-  - `test_select_ball_none_without_ball`;
+  - `test_smooth_path_beats_more_confident_boxes_elsewhere`;
+  - `test_no_link_crosses_a_cut`;
   - `test_short_gap_filled_linearly_and_flagged` (10 missing frames at 25 fps; the midpoint is
     exact and `interpolated` is True only there);
   - `test_gap_longer_than_max_stays_empty` (30 frames);
   - `test_leading_and_trailing_gaps_not_extrapolated`;
-  - `test_outlier_jump_removed` (one frame 40 m away at 25 fps becomes NaN);
+  - `test_lone_far_box_is_skipped_and_the_path_goes_on`;
   - hypothesis `test_interpolated_points_lie_between_endpoints`.
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement** with vectorised numpy, never extrapolating.
 - [ ] **Step 4: Run them to make sure they pass.**
-- [ ] **Step 5: Commit.** Message `feat(ball): select, de-outlier and interpolate ball positions`.
+- [ ] **Step 5: Commit.** Message `feat(ball): choose the ball path and interpolate gaps`.
 
 ### Task 9: Kinematics (speed and distance)
 

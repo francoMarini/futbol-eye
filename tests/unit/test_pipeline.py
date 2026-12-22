@@ -455,6 +455,27 @@ def test_ball_and_its_owner_reach_the_frame_they_belong_to(
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
+def test_brighter_box_elsewhere_does_not_take_the_ball(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def script(i: int) -> Detections:
+        places, confidence = [_ball_xy(i)], [0.5]
+        if i % 3 == 0:  # a shoe, each time at another player
+            places.append((140.0, 10.0) if i % 2 else (60.0, 90.0))
+            confidence.append(0.8)
+        return Detections(
+            xyxy=np.array([[x - 2, y - 2, x + 2, y + 2] for x, y in places]),
+            confidence=np.array(confidence),
+            roles=(Role.BALL,) * len(places),
+        )
+
+    calls = _spy_draw_frame(monkeypatch)
+    components = _components(detector=FakeDetector(script))
+    _run(tmp_path, replace(components, keypoints=None))
+    np.testing.assert_allclose([c.ball_xy for c in calls], [_ball_xy(i) for i in range(N_FRAMES)])
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
 def test_clip_without_detections_completes(tmp_path: Path) -> None:
     clip = _write_clip(tmp_path / "empty.avi", people=(), ball=None)
     result = _run(tmp_path, _components(people=(), ball=None), clip=clip)

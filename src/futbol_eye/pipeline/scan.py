@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from futbol_eye.ball.recovery import select_ball
+from futbol_eye.ball.path import BallCandidates, ball_candidates
 from futbol_eye.config import PipelineConfig
 from futbol_eye.domain.types import XY_DIMS, FloatArray, IntArray, Role, Tracks, bottom_center
 from futbol_eye.io.video import InvalidVideoError, iter_frames
@@ -33,13 +33,13 @@ class FrameRecord:
     `tracks` carries clip-unique ids. `foot_pitch` (N, 2) is the pitch position of each box's
     bottom-centre, NaN where there is no homography or the point is not on the visible ground.
     Without a pitch model `homography` is LOST in every frame.
+    `ball_candidates` are all the ball boxes: which one is the ball is decided after pass 1.
     `scene_cut` is True when a cut lies between the previous frame and this one.
     """
 
     tracks: Tracks
     foot_pitch: FloatArray
-    ball_image: FloatArray
-    ball_pitch: FloatArray
+    ball_candidates: BallCandidates
     homography: FrameHomography
     scene_cut: bool
 
@@ -146,14 +146,11 @@ def scan_clip(
             kp_xy, kp_conf = components.keypoints.detect(frame)
             fit = fit_homography(kp_xy, kp_conf, components.pitch, cfg.pitch)
             fh = homography.update(i / fps, fit, scene_cut=cut)
-        ball = select_ball(dets)
-        ball_image = np.full(XY_DIMS, np.nan) if ball is None else ball
         records.append(
             FrameRecord(
                 tracks=tracks,
                 foot_pitch=project_on_ground(fh, bottom_center(tracks.xyxy), size, margin),
-                ball_image=ball_image,
-                ball_pitch=project_on_ground(fh, ball_image[None, :], size, margin)[0],
+                ball_candidates=ball_candidates(dets),
                 homography=fh,
                 scene_cut=cut,
             )

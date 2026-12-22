@@ -94,20 +94,45 @@ class BallConfig(_Frozen):
         default=1.0,
         description="Longest ball gap interpolated, s.",
     )
-    max_speed_kmh: PositiveFloat = Field(
-        default=162.0,
-        description="Fastest plausible ball speed, km/h.",
-    )
-    max_jump_frame_diag_fraction: PositiveFloat = Field(
-        default=0.25,
-        description="Largest frame-to-frame ball jump as a fraction of the frame diagonal.",
-    )
-    max_outlier_run_s: PositiveFloat = Field(
+    neutral_confidence: float = Field(
         default=0.2,
+        ge=0,
+        le=1,
         description=(
-            "Longest run of implausible ball detections treated as false, s. "
-            "0.2 s is 5 frames at 25 fps, about a head or a sideline ball being mistaken "
-            "for the ball; a longer run is taken as a real move and kept."
+            "Confidence at which a ball candidate neither helps nor hurts the path it is on "
+            "(confidence); each candidate adds the difference times the frame duration."
+        ),
+    )
+    free_speed_diag_per_s: NonNegativeFloat = Field(
+        default=0.1,
+        description="Ball speed in the image that costs nothing, frame diagonals per second.",
+    )
+    speed_cost: NonNegativeFloat = Field(
+        default=0.24,
+        description=(
+            "Cost of a link between two candidates for each frame diagonal per second above "
+            "free_speed_diag_per_s (confidence, times one frame duration)."
+        ),
+    )
+    skipped_frame_cost: NonNegativeFloat = Field(
+        default=0.01,
+        description=(
+            "Cost of each frame without a ball inside a link "
+            "(confidence, times one frame duration)."
+        ),
+    )
+    max_link_speed_diag_per_s: PositiveFloat = Field(
+        default=0.75,
+        description="Fastest ball movement within one link, frame diagonals per second.",
+    )
+    max_link_s: PositiveFloat = Field(
+        default=1.0, description="Longest time between two linked candidates, s."
+    )
+    restart_cost_s: NonNegativeFloat = Field(
+        default=0.12,
+        description=(
+            "Cost of breaking the path and starting again at another place, "
+            "seconds at confidence 1."
         ),
     )
 

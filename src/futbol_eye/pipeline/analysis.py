@@ -11,14 +11,15 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from futbol_eye.ball.recovery import BallTrack, interpolate_gaps, reject_outliers
+from futbol_eye.ball.path import choose_ball_path
+from futbol_eye.ball.recovery import BallTrack, interpolate_gaps
 from futbol_eye.config import PipelineConfig
 from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, bottom_center
 from futbol_eye.io.video import iter_frames
 from futbol_eye.metrics.kinematics import TrackSeries, speeds_kmh
 from futbol_eye.metrics.possession import PlayerSnapshot, PossessionTracker
 from futbol_eye.metrics.summary import ClipStats, build_clip_stats
-from futbol_eye.pipeline.scan import Scan
+from futbol_eye.pipeline.scan import Scan, project_on_ground
 from futbol_eye.pipeline.types import PipelineComponents
 from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
@@ -177,16 +178,25 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:
-    """Selected ball per frame, outliers removed, short gaps filled, never across a cut."""
-    width, height = scan.frame_size
-    raw = BallTrack(
-        image_xy=np.array([r.ball_image for r in scan.records]),
-        pitch_xy=np.array([r.ball_pitch for r in scan.records]),
-        interpolated=np.zeros(len(scan.records), dtype=np.bool_),
+    """Most plausible ball path of each shot, short gaps filled, never across a cut.
+
+    The pitch position is that of the chosen candidate, NaN without a homography.
+    """
+    records, breaks = scan.records, scan.breaks
+    image = choose_ball_path(
+        [r.ball_candidates for r in records], fps, math.hypot(*scan.frame_size), cfg.ball, breaks
     )
-    breaks = scan.breaks
-    clean = reject_outliers(raw, fps, math.hypot(width, height), cfg.ball, breaks)
-    return interpolate_gaps(clean, fps, cfg.ball, breaks)
+    margin = cfg.pitch.horizon_margin_rel
+    pitch = np.concatenate(
+        [
+            project_on_ground(r.homography, xy[None, :], scan.frame_size, margin)
+            for r, xy in zip(records, image, strict=True)
+        ]
+    )
+    chosen = BallTrack(
+        image_xy=image, pitch_xy=pitch, interpolated=np.zeros(len(records), dtype=np.bool_)
+    )
+    return interpolate_gaps(chosen, fps, cfg.ball, breaks)
 
 
 def _possession(

@@ -205,7 +205,7 @@ futbol-eye/
 │   ├── detection/           # Detector protocol + Ultralytics adapter
 │   ├── tracking/            # Tracker protocol + trackers.ByteTrackTracker adapter
 │   ├── teams/               # TeamClassifier: embedder protocol, SigLIP adapter, UMAP+KMeans, voting, GK resolution
-│   ├── ball/                # selection, outlier rejection, interpolation
+│   ├── ball/                # most plausible path over all candidates, interpolation
 │   ├── pitch/               # pitch model (32 kpts, 105×68 m), keypoint adapter, homography, quality, smoothing, scene cuts
 │   ├── metrics/             # speed, distance, possession, heatmap
 │   ├── render/              # annotators, possession bar, H.264 encoding, radar.json, heatmap.png, stats.json
@@ -274,8 +274,17 @@ values below are initial defaults.
 
 ### 7.4 Ball recovery
 
-- **Selection:** the highest-confidence `ball` detection per frame.
-- **Outliers:** jumps implying a ball speed above the configured maximum are rejected.
+- **Candidates:** pass 1 keeps every `ball` detection of each frame. The most confident one is
+  often a bright shoe, while the real ball is usually another candidate of the same frame.
+- **Path:** after pass 1, dynamic programming picks at most one candidate per frame: the
+  best-scoring path over each shot.
+  - Confidence above 0.2 adds to the score. Image speed above 0.1 frame diagonals per second and
+    skipped frames cost.
+  - Two linked candidates are at most 1 s apart and at most 0.75 frame diagonals per second fast.
+  - The path may break and start again elsewhere for a fixed cost.
+  - Scores are weighted by the frame duration, so they do not depend on the frame rate.
+  - It works in image space, with or without the pitch model. No link crosses a scene cut.
+- **Pitch position:** the chosen candidate, projected when there is a homography.
 - **Gaps:** gaps of up to ~1 s are interpolated linearly in image space and in pitch space when
   available. Longer gaps stay empty.
 - **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the
