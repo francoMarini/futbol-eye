@@ -1,8 +1,9 @@
 """`analyze_clip`: two passes over the clip, with team fitting and post-processing between.
 
-Pass 1 (progress 0-0.6) keeps small per-frame arrays only. Team fitting (0.6-0.7) re-reads
-the clip up to the last sampled crop frame. Post-processing (0.7-0.75) works on the stored
-arrays. Pass 2 (0.75-1.0) re-reads and draws every frame, then the documents are written.
+Pass 1 (progress 0-0.6) keeps small per-frame arrays only. Tracks that move to a person in
+another kit are split right after it, so everything else sees only the split ids. Team fitting
+(0.6-0.7) re-reads the clip up to the last sampled crop frame. Post-processing (0.7-0.75) works on
+the stored arrays. Pass 2 (0.75-1.0) re-reads and draws every frame, then the documents are written.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from futbol_eye.io.video import probe
 from futbol_eye.pipeline.analysis import build_series, fit_teams, post_process
 from futbol_eye.pipeline.outputs import radar_doc, render_video, stats_doc, write_heatmap
 from futbol_eye.pipeline.scan import scan_clip
+from futbol_eye.pipeline.split import split_switched_tracks
 from futbol_eye.pipeline.types import ClipResult, PipelineComponents, pitch_model
 from futbol_eye.render.palette import team_colors
 from futbol_eye.render.schemas import ClipInfo
@@ -83,6 +85,7 @@ def analyze_clip(
 
     pass1 = report.span(0.0, _PASS1_END)
     scan = scan_clip(video, components, cfg, fps, lambda i: pass1((i + 1) / info.n_frames))
+    scan = split_switched_tracks(scan, fps, cfg)
     report(_PASS1_END)
     n = len(scan.records)
 

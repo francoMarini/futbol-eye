@@ -82,13 +82,14 @@ def _ball_xy(i: int) -> tuple[float, float]:
     return 25.0 + i, 68.0
 
 
-def _write_clip(
+def _write_clip(  # noqa: PLR0913 - test helper, every knob is a keyword
     path: Path,
     *,
     people: Sequence[Person] = PEOPLE,
     ball: Callable[[int], tuple[float, float] | None] | None = _ball_xy,
     background: Callable[[int], tuple[int, int, int]] = lambda _: GRASS,
     n_frames: int = N_FRAMES,
+    repaint: Callable[[int, Person], tuple[int, int, int]] = lambda _, p: p.color,
 ) -> Path:
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), FPS, (WIDTH, HEIGHT))
     assert writer.isOpened()
@@ -97,7 +98,7 @@ def _write_clip(
             frame = np.full((HEIGHT, WIDTH, 3), background(i), dtype=np.uint8)
             for p in people:
                 x1, y1, x2, y2 = (round(v) for v in p.box(i))
-                cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), p.color, -1)
+                cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), repaint(i, p), -1)
             xy = ball(i) if ball is not None else None
             if xy is not None:
                 cv2.circle(frame, (round(xy[0]), round(xy[1])), 2, (255, 255, 255), -1)
@@ -422,7 +423,8 @@ def test_goalkeeper_gets_team_zero_when_every_player_is_recovered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(analysis, "find_referees", lambda *_: {1, 2, 3, 4})
-    result = _run(tmp_path, _components(people=STILL))
+    clip = _write_clip(tmp_path / "still.avi", people=STILL)
+    result = _run(tmp_path, _components(people=STILL), clip=clip)
     assert [(t.track_id, t.team) for t in _stats(result).tracks] == [(5, 0)]
 
 
@@ -438,6 +440,60 @@ def test_player_in_the_kit_of_a_majority_referee_is_a_referee(tmp_path: Path) ->
     # Only the crops of the five player tracks are clustered, not those of the referee.
     assert isinstance(components.embedder, FakeEmbedder)
     assert components.embedder.batches == [5 * PipelineConfig().teams.crops_per_track]
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_every_frame_of_a_track_counts_for_its_kit_colour(tmp_path: Path) -> None:
+    # The referee's shirt is black in all but the five frames whose crops are sampled for teams.
+    people = [replace(p, role=Role.PLAYER) if p.track_id == 6 else p for p in PEOPLE]
+    sampled = {0, 7, 14, 21, 29}
+    clip = _write_clip(
+        tmp_path / "covered.avi",
+        people=people,
+        repaint=lambda i, p: BLUE if p.track_id == 6 and i in sampled else p.color,
+    )
+    tracker = _with_referee_votes(people, 6, every=5)
+    result = _run(tmp_path, _components(people=people, tracker=tracker), clip=clip)
+    assert {t.track_id for t in _stats(result).tracks} == {1, 2, 3, 4, 5}
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_referee_id_that_moves_to_a_player_is_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # From frame 15 id 6 is no longer on the referee but on blue player 3, who has the ball.
+    moved, new_id = 15, 7
+    base = _tracks_script(PEOPLE)
+
+    def script(i: int) -> Tracks:
+        tracks = base(i)
+        if i < moved:
+            return tracks
+        tracks = tracks.filter(tracks.track_ids != 6)
+        ids = np.where(tracks.track_ids == 3, 6, tracks.track_ids)
+        return replace(tracks, track_ids=ids)
+
+    def ball(i: int) -> tuple[float, float]:
+        return 105.0 + i, 68.0
+
+    calls = _spy_draw_frame(monkeypatch)
+    clip = _write_clip(tmp_path / "moved.avi", ball=ball)
+    result = _run(tmp_path, _components(ball=ball, tracker=FakeTracker(script)), clip=clip)
+
+    frames = _radar(result).frames
+    blue = {p.id: p.team for p in frames[0].players}[4]
+    assert blue is not None
+    for i, frame in enumerate(frames):
+        people = {p.id: (p.role, p.team) for p in frame.players}
+        if i < moved:
+            assert people[6] == (Role.REFEREE, None)
+            assert new_id not in people
+        else:
+            assert people[new_id] == (Role.PLAYER, blue)
+            assert 6 not in people
+    assert [c.owner_id for c in calls] == [3] * moved + [new_id] * (N_FRAMES - moved)
+    assert [c.roles.get(6) for c in calls] == [Role.REFEREE] * moved + [None] * (N_FRAMES - moved)
+    assert _stats(result).possession == {blue: 1.0}
 
 
 def _hex(*colors: BgrColor) -> tuple[str, ...]:

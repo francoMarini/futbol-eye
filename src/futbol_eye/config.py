@@ -64,6 +64,40 @@ class TrackingConfig(_Frozen):
         default=2,
         description="Frames a new track must be matched before it gets an id.",
     )
+    switch_min_side_s: PositiveFloat = Field(
+        default=0.6,
+        description=(
+            "Shortest time in a kit colour, before and after, for a track to be split where its "
+            "shirt changes, s (only boxes in a kit of the clip count). Tuned on six broadcast "
+            "clips."
+        ),
+    )
+    switch_min_side_share: float = Field(
+        default=0.7,
+        gt=0.5,
+        le=1,
+        description=(
+            "Smallest share of its main kit colour on each side of a split; the other boxes are "
+            "misreadings. Tuned on six broadcast clips."
+        ),
+    )
+    switch_referee_kit_min_s: PositiveFloat = Field(
+        default=1.0,
+        description=(
+            "Time's worth of boxes read as referee in one colour from which it is a kit of the "
+            "clip, s. Tuned on six broadcast clips."
+        ),
+    )
+    switch_referee_kit_min_share: float = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        description=(
+            "Smallest share of the coloured boxes read as referee for their colour to be a kit "
+            "of the clip. On six broadcast clips misread colours that are no team's kit reach 9%, "
+            "and the rarest real referee shirt has 15%."
+        ),
+    )
 
 
 class TeamsConfig(_Frozen):
@@ -111,9 +145,8 @@ class TeamsConfig(_Frozen):
         gt=0,
         le=1,
         description=(
-            "Smallest share of a player track's usable (not empty) crops in one colour that is "
-            "neither team's kit for the track to be taken for a referee. Tuned on six broadcast "
-            "clips."
+            "Smallest share of a player track's boxes with a colour in one that is neither team's "
+            "kit for the track to be taken for a referee. Tuned on six broadcast clips."
         ),
     )
     referee_min_vote_share: float = Field(

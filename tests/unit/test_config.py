@@ -47,6 +47,10 @@ def test_defaults_match_spec() -> None:
     assert p.teams.referee_kit_min_share == 0.5
     assert p.teams.referee_min_vote_share == 0.05
     assert p.teams.referee_min_seen_s == 1.0
+    assert p.tracking.switch_min_side_s == 0.6
+    assert p.tracking.switch_min_side_share == 0.7
+    assert p.tracking.switch_referee_kit_min_s == 1.0
+    assert p.tracking.switch_referee_kit_min_share == 0.1
     assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30
@@ -105,6 +109,11 @@ def test_load_settings_is_cached() -> None:
 def test_rejects_out_of_range_colour_channel() -> None:
     with pytest.raises(ValidationError):
         RenderConfig(referee_color_bgr=(300, -1, 0))
+
+
+def test_switch_sides_need_more_than_half_in_one_colour() -> None:
+    with pytest.raises(ValidationError):
+        TrackingConfig(switch_min_side_share=0.5)
 
 
 def test_tracking_requires_at_least_one_matched_frame() -> None:

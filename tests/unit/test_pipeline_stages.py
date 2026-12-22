@@ -9,9 +9,10 @@ import pytest
 
 from futbol_eye.ball.path import BallCandidates
 from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, Tracks
-from futbol_eye.pipeline.analysis import build_series, recover_ball, role_votes
+from futbol_eye.domain.types import FloatArray, HomographyStatus, KitColor, Role, Tracks
+from futbol_eye.pipeline.analysis import build_series, kit_votes, recover_ball, role_votes
 from futbol_eye.pipeline.scan import FrameRecord, Scan, _ShotIds, project_on_ground
+from futbol_eye.pipeline.split import split_switched_tracks
 from futbol_eye.pitch.tracker import FrameHomography
 
 SIZE = (160, 96)
@@ -39,6 +40,7 @@ def _record(  # noqa: PLR0913 - test helper, every knob is a keyword
     cut: bool = False,
     roles: tuple[Role, ...] | None = None,
     ball: list[tuple[float, float, float]] | None = None,
+    kits: tuple[KitColor | None, ...] | None = None,
 ) -> FrameRecord:
     tracks = Tracks(
         xyxy=np.array(boxes, dtype=np.float64).reshape(-1, 4),
@@ -50,6 +52,7 @@ def _record(  # noqa: PLR0913 - test helper, every knob is a keyword
     foot = np.array([[1.0 * k, 2.0] for k in range(len(ids))]).reshape(-1, 2)
     return FrameRecord(
         tracks=tracks,
+        kit_colors=kits or (None,) * len(ids),
         foot_pitch=foot,
         ball_candidates=BallCandidates(xy=candidates[:, :2], confidence=candidates[:, 2]),
         homography=_fh(status),
@@ -92,6 +95,95 @@ def test_role_votes_count_the_frames_of_each_track() -> None:
         3: {Role.GOALKEEPER: 2, Role.PLAYER: 1},
         4: {Role.REFEREE: 1},
     }
+
+
+BOX = [40.0, 40.0, 50.0, 60.0]
+BLUE, YELLOW, BLACK, GREEN = KitColor.BLUE, KitColor.YELLOW, KitColor.BLACK, KitColor.GREEN
+P, R = Role.PLAYER, Role.REFEREE
+
+
+def _kit_scan(tracks: dict[int, tuple[Role, list[KitColor | None]]]) -> Scan:
+    """One frame per colour; every track of `{id: (role, colour per frame)}` starts in frame 0."""
+    n = max((len(colors) for _, colors in tracks.values()), default=0)
+    records = []
+    for i in range(n):
+        seen = {tid: (r, c[i]) for tid, (r, c) in tracks.items() if i < len(c)}
+        records.append(
+            _record(
+                HomographyStatus.LOST,
+                [BOX] * len(seen),
+                list(seen),
+                roles=tuple(r for r, _ in seen.values()),
+                kits=tuple(c for _, c in seen.values()),
+            )
+        )
+    return Scan(records=tuple(records), frame_size=SIZE)
+
+
+def _ids(scan: Scan) -> list[list[int]]:
+    return [r.tracks.track_ids.tolist() for r in scan.records]
+
+
+def test_kit_votes_count_the_colours_of_each_track() -> None:
+    scan = _kit_scan({3: (P, [BLUE, None, BLUE, GREEN]), 4: (R, [None])})
+    assert kit_votes(scan) == {3: {BLUE: 2, GREEN: 1}, 4: {}}
+
+
+def test_split_tracks_get_new_unique_ids_in_order_of_appearance() -> None:
+    scan = _kit_scan(
+        {
+            9: (P, [BLUE] * 60 + [YELLOW] * 40),
+            2: (P, [YELLOW] * 30 + [None] * 2 + [BLUE] * 68),
+            5: (P, [BLUE] * 60 + [YELLOW] * 40),
+            7: (P, [BLUE] * 100),
+        }
+    )
+    split = split_switched_tracks(scan, 25.0, PipelineConfig())
+    assert _ids(split) == ([[9, 2, 5, 7]] * 32 + [[9, 10, 5, 7]] * 28 + [[12, 10, 11, 7]] * 40)
+    # Only the ids change, and the same input always gives the same ones.
+    for old, new in zip(scan.records, split.records, strict=True):
+        assert new.kit_colors == old.kit_colors
+        assert new.tracks.roles == old.tracks.roles
+        np.testing.assert_array_equal(new.tracks.xyxy, old.tracks.xyxy)
+    assert _ids(split_switched_tracks(scan, 25.0, PipelineConfig())) == _ids(split)
+    assert _ids(scan) == [[9, 2, 5, 7]] * 100
+
+
+def test_track_with_two_switches_becomes_three_tracks() -> None:
+    scan = _kit_scan(
+        {
+            1: (P, [BLUE] * 80 + [YELLOW] * 60 + [BLUE] * 20),
+            2: (P, [YELLOW] * 160),
+        }
+    )
+    split = split_switched_tracks(scan, 25.0, PipelineConfig())
+    assert _ids(split) == [[1, 2]] * 80 + [[3, 2]] * 60 + [[4, 2]] * 20
+
+
+def test_referee_shirt_counts_only_when_read_as_referee() -> None:
+    teams = {2: (P, [BLUE] * 200), 3: (P, [YELLOW] * 200)}
+    switch: list[KitColor | None] = [BLACK] * 40 + [YELLOW] * 60
+    cfg = PipelineConfig()
+    without = _kit_scan({1: (P, switch), **teams})
+    assert _ids(split_switched_tracks(without, 25.0, cfg)) == _ids(without)
+    seen = _kit_scan({1: (P, switch), **teams, 4: (R, [BLACK] * 30)})
+    assert [ids[0] for ids in _ids(split_switched_tracks(seen, 25.0, cfg))[:100]] == (
+        [1] * 40 + [5] * 60
+    )
+
+
+@pytest.mark.parametrize(
+    "tracks",
+    [
+        {},
+        {1: (P, [None] * 50)},  # empty crops
+        {1: (P, [BLUE] * 100), 2: (P, [BLUE] * 100)},  # both teams in the same colour
+        {1: (P, [BLUE] * 50 + [GREEN] * 50), 2: (P, [BLUE] * 100), 3: (P, [YELLOW] * 100)},
+    ],
+)
+def test_nothing_to_split(tracks: dict[int, tuple[Role, list[KitColor | None]]]) -> None:
+    scan = _kit_scan(tracks)
+    assert _ids(split_switched_tracks(scan, 25.0, PipelineConfig())) == _ids(scan)
 
 
 def test_shot_ids_keep_first_shot_and_never_reuse_ids() -> None:

@@ -33,6 +33,18 @@ package (`ByteTrackTracker`, Apache-2.0).
   may change.
 - The tracker is reset on scene cuts, so ids do not carry across a cut. There is no
   re-identification or track stitching in v1.
+- When two people cross, the tracker sometimes carries an id over to the other person. Pass 1 reads
+  the shirt colour of every tracked box, and a track is split where that colour changes for good,
+  before anything else uses the ids:
+  - Only the clip's own kits count, as shade and grass change the colour read. They are the
+    `n_teams` most common colours of the boxes not read as referee, and each colour with at least
+    `switch_referee_kit_min_s` worth of the boxes read as referee and at least
+    `switch_referee_kit_min_share` of them. Boxes in other colours do not vote.
+  - The change point maximises the sum of the majority counts of the two sides, with at least
+    `switch_min_side_s` of voting boxes per side; ties go to the earliest. The track is split there
+    if the two majority colours differ and each covers `switch_min_side_share` of its side. Each
+    part is searched again.
+  - The first part keeps the id. Later parts get new ids above all others, by first frame.
 
 ## Consequences
 
@@ -41,3 +53,11 @@ The cost is one extra conversion per frame between our `Detections` and `supervi
 adapter is the only code that imports `trackers`, so a version bump or a different tracker
 touches one file. Ids restart after every scene cut, so per-track statistics are per track
 segment, not per real player.
+
+Splitting on shirt colour is a heuristic tuned on six clips. It cannot see a switch between two
+people of the same team. It also misses a switch close to the start or end of a track, and can
+miss a visit to another person and back, because one change point must leave a clear majority on
+both sides. Where the second part is a little shorter than `switch_min_side_s`, the split falls a
+few frames off the switch. If both teams read as the same colour, the second most common colour is
+not a team's kit, and may be shade. The cost is one small crop per box in pass 1: under half a
+millisecond per 720p frame on a laptop.

@@ -2,10 +2,7 @@
 
 from collections import Counter
 
-import cv2
-import numpy as np
 import pytest
-from numpy.typing import NDArray
 
 from futbol_eye.config import TeamsConfig
 from futbol_eye.domain.types import KitColor, Role
@@ -18,31 +15,26 @@ P, G, R = Role.PLAYER, Role.GOALKEEPER, Role.REFEREE
 TRACK, REFEREE = 1, 2
 
 
-def _crop(h: int, s: int, v: int) -> NDArray[np.uint8]:
-    hsv = np.full((8, 6, 3), (h, s, v), dtype=np.uint8)
-    return np.asarray(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), dtype=np.uint8)
-
-
-RED, BLUE, YELLOW = _crop(0, 200, 200), _crop(108, 200, 200), _crop(28, 200, 200)
-BLACK, WHITE = _crop(0, 0, 20), _crop(0, 0, 230)
-EMPTY = np.empty((0, 0, 3), dtype=np.uint8)
+RED, BLUE, YELLOW = KitColor.RED, KitColor.BLUE, KitColor.YELLOW
+BLACK, WHITE = KitColor.BLACK, KitColor.WHITE
 
 
 def _find(
-    crops: list[NDArray[np.uint8]],
+    colors: list[KitColor],
     votes: dict[Role, int],
     *,
-    referee: tuple[list[NDArray[np.uint8]], int] | None = None,
+    referee: tuple[list[KitColor], int] | None = None,
     kits: dict[int, KitColor] | None = None,
     fps: float = FPS,
 ) -> set[int]:
-    """Run the rule on one track, with an optional majority referee of (crops, frames)."""
+    """Run the rule on one track, with an optional majority referee of (colours, frames)."""
     all_votes = {TRACK: Counter(votes)}
-    all_crops = {TRACK: crops}
+    all_colors = {TRACK: Counter(colors)}
     if referee is not None:
-        all_crops[REFEREE], frames = referee
+        worn, frames = referee
+        all_colors[REFEREE] = Counter(worn)
         all_votes[REFEREE] = Counter({R: frames})
-    return find_referees(all_votes, all_crops, KITS if kits is None else kits, fps, CFG)
+    return find_referees(all_votes, all_colors, KITS if kits is None else kits, fps, CFG)
 
 
 def test_track_role_is_the_most_frequent_and_ties_go_to_the_first_seen() -> None:
@@ -59,7 +51,7 @@ def test_odd_kit_alone_changes_nothing() -> None:
 
 
 @pytest.mark.parametrize("kit", [BLUE, YELLOW])
-def test_referee_votes_alone_change_nothing(kit: NDArray[np.uint8]) -> None:
+def test_referee_votes_alone_change_nothing(kit: KitColor) -> None:
     assert _find([kit] * 5, {P: 60, R: 40}, referee=([kit] * 5, 100)) == set()
 
 
@@ -95,13 +87,13 @@ def test_every_frame_of_a_majority_referee_counts_for_the_second(
     player_frames: int, found: set[int]
 ) -> None:
     votes = {TRACK: Counter({P: 100}), REFEREE: Counter({R: 15, P: player_frames})}
-    crops = {TRACK: [RED] * 5, REFEREE: [RED] * 5}
-    assert find_referees(votes, crops, KITS, FPS, CFG) == found
+    colors = {TRACK: Counter([RED]), REFEREE: Counter([RED])}
+    assert find_referees(votes, colors, KITS, FPS, CFG) == found
 
 
 def test_recovered_referee_does_not_recover_others() -> None:
     votes = {1: Counter({P: 90, R: 10}), 2: Counter({P: 100})}
-    assert find_referees(votes, {1: [RED] * 5, 2: [RED] * 5}, KITS, FPS, CFG) == {1}
+    assert find_referees(votes, {1: Counter([RED]), 2: Counter([RED])}, KITS, FPS, CFG) == {1}
 
 
 @pytest.mark.parametrize(
@@ -122,34 +114,32 @@ def test_goalkeeper_in_an_odd_kit_stays_a_goalkeeper() -> None:
 
 
 @pytest.mark.parametrize(
-    ("crops", "found"),
+    ("colors", "found"),
     [
         ([RED, RED, BLUE, WHITE], {TRACK}),  # exactly half
         ([RED, RED, BLUE, WHITE, BLACK], set()),  # most voted, but less than half
-        ([RED, EMPTY, EMPTY], {TRACK}),  # empty crops have no colour and do not count
-        ([EMPTY], set()),
         ([], set()),
     ],
 )
-def test_odd_kit_needs_half_of_the_crops(crops: list[NDArray[np.uint8]], found: set[int]) -> None:
-    assert _find(crops, {P: 60, R: 40}) == found
+def test_odd_kit_needs_half_of_the_colours(colors: list[KitColor], found: set[int]) -> None:
+    assert _find(colors, {P: 60, R: 40}) == found
 
 
 @pytest.mark.parametrize("other", [BLUE, WHITE])
-def test_tied_kit_colours_change_nothing(other: NDArray[np.uint8]) -> None:
-    for crops in ([RED, other], [other, RED]):
-        assert _find(crops, {P: 60, R: 40}) == set()
+def test_tied_kit_colours_change_nothing(other: KitColor) -> None:
+    for colors in ([RED, other], [other, RED]):
+        assert _find(colors, {P: 60, R: 40}) == set()
 
 
 def test_majority_referee_with_tied_kit_colours_is_no_reference() -> None:
     assert _find([RED] * 5, {P: 100}, referee=([RED, BLACK], 100)) == set()
 
 
-def test_track_without_crops_changes_nothing() -> None:
+def test_track_without_colours_changes_nothing() -> None:
     assert find_referees({1: Counter({P: 60, R: 40})}, {}, KITS, FPS, CFG) == set()
 
 
 def test_clip_without_any_referee_changes_nothing() -> None:
     votes = {1: Counter({P: 100}), 2: Counter({P: 100}), 3: Counter({G: 100})}
-    crops = {1: [BLUE] * 5, 2: [RED] * 5}
-    assert find_referees(votes, crops, KITS, FPS, CFG) == set()
+    colors = {1: Counter([BLUE]), 2: Counter([RED])}
+    assert find_referees(votes, colors, KITS, FPS, CFG) == set()

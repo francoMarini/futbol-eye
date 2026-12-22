@@ -258,6 +258,18 @@ values below are initial defaults.
 - Its thresholds (e.g. `high_conf_det_threshold`) come from config.
 - It sits behind a `Tracker` protocol, so a fallback adapter can be swapped in.
 - The package version is pinned.
+- **Switched ids:** when two people cross, the tracker may carry an id over to the other person. A
+  track is split where its shirt colour changes, right after pass 1, so every later step and every
+  output sees only the split ids.
+  - Pass 1 reads the kit colour (§7.3) of every tracked box in every frame.
+  - Only the clip's kits vote: the two most common colours over the boxes not read as referee, and
+    each colour worn by at least 1 s worth of the boxes read as referee and at least 10% of them.
+  - The change point maximises the sum of the two sides' majority counts, with at least 0.6 s of
+    voting boxes per side (ties: the earliest). The track is split there if the two majority colours
+    differ and each covers at least 70% of its side. Each part is searched again.
+  - The first part keeps the id, later parts get new ones. A part starts at its first voting box.
+  - This is a heuristic tuned on six clips. It cannot see switches between two people of the same
+    team, and can miss a switch near the end of a track or a visit to another person and back.
 
 ### 7.3 Team assignment
 
@@ -272,10 +284,10 @@ values below are initial defaults.
   clustered and have no team.
 - **Recovered referees:** the detector reads some referees mostly as players. After team fitting, a
   player track becomes a referee when both hold:
-  - its most voted kit colour is neither team's and covers at least half of its usable
-    crops (an empty crop has no colour and does not count);
+  - its most common shirt colour is neither team's and covers at least half of its boxes with a
+    colour, over all its frames (an empty crop has no colour and does not count);
   - at least 5% of its frames were read as referee, or a majority-referee track seen for at least
-    1 s has the same most voted kit colour.
+    1 s has the same most common colour.
   - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
     between kit colours counts as no colour. Goalkeeper tracks never change.
   - A recovered referee is a referee in every output. The clusters and the kit vote are

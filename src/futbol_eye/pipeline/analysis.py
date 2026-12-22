@@ -26,7 +26,7 @@ from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
 from futbol_eye.teams.goalkeepers import assign_goalkeepers
 from futbol_eye.teams.kit_color import team_kit_colors
-from futbol_eye.teams.roles import find_referees, seen_long_enough, track_roles
+from futbol_eye.teams.roles import find_referees, track_roles
 
 _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 
@@ -60,6 +60,17 @@ def role_votes(scan: Scan) -> dict[int, Counter[Role]]:
     for rec in scan.records:
         for tid, role in zip(rec.tracks.track_ids, rec.tracks.roles, strict=True):
             votes.setdefault(int(tid), Counter())[role] += 1
+    return votes
+
+
+def kit_votes(scan: Scan) -> dict[int, Counter[KitColor]]:
+    """How many boxes of each track were read in each shirt colour."""
+    votes: dict[int, Counter[KitColor]] = {}
+    for rec in scan.records:
+        for tid, kit in zip(rec.tracks.track_ids, rec.kit_colors, strict=True):
+            count = votes.setdefault(int(tid), Counter())
+            if kit is not None:
+                count[kit] += 1
     return votes
 
 
@@ -170,20 +181,14 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     lacks a reliable pitch position. When no player has a team (no players, no usable crops, or
     all recovered as referees), goalkeepers get team 0, like every track of a degenerate
     clustering.
-    Kit colours come from the players' crops alone; a team without a usable crop has none.
+    The teams' kit colours come from the players' crops alone; a team without a usable crop has
+    none. `find_referees` looks at the shirt colour of every box instead, read in pass 1.
     """
     votes = role_votes(scan)
     roles = track_roles(votes)
     players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
-    # Only find_referees needs the referees' crops, and only when there are players to check.
-    referees = {
-        tid: series[tid].frames.tolist()
-        for tid, r in roles.items()
-        if players and r is Role.REFEREE and seen_long_enough(votes[tid], fps, cfg.teams)
-    }
-    sample = sample_crops_per_track(players | referees, cfg.teams.crops_per_track, cfg.teams.seed)
-    all_crops = _collect_crops(video, scan, sample, cfg, on_progress)
-    crops = {tid: all_crops[tid] for tid in players}
+    sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
+    crops = _collect_crops(video, scan, sample, cfg, on_progress)
     clusterer = TeamClusterer(
         components.embedder,
         components.reducer,
@@ -193,7 +198,7 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     )
     teams = clusterer.fit_predict_tracks(crops)
     kits = team_kit_colors(crops, teams, cfg.teams)
-    recovered = find_referees(votes, all_crops, kits, fps, cfg.teams)
+    recovered = find_referees(votes, kit_votes(scan), kits, fps, cfg.teams)
     teams = {tid: team for tid, team in teams.items() if tid not in recovered}
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
     if keepers and not teams:

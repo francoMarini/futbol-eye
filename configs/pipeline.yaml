@@ -17,6 +17,19 @@ pipeline:
     minimum_iou_threshold: 0.1
     # Frames a new track must be matched before it gets an id.
     minimum_consecutive_frames: 2
+    # Shortest time in a kit colour, before and after, for a track to be split where its shirt
+    # changes, s (only boxes in a kit of the clip count). Tuned on six broadcast clips.
+    switch_min_side_s: 0.6
+    # Smallest share of its main kit colour on each side of a split; the other boxes are
+    # misreadings. Tuned on six broadcast clips.
+    switch_min_side_share: 0.7
+    # Time's worth of boxes read as referee in one colour from which it is a kit of the clip, s.
+    # Tuned on six broadcast clips.
+    switch_referee_kit_min_s: 1.0
+    # Smallest share of the coloured boxes read as referee for their colour to be a kit of the
+    # clip. On six broadcast clips misread colours that are no team's kit reach 9%, and the rarest
+    # real referee shirt has 15%.
+    switch_referee_kit_min_share: 0.1
   teams:
     # Number of KMeans clusters (teams).
     n_teams: 2
@@ -35,8 +48,8 @@ pipeline:
     kit_grey_max_saturation: 45
     # HSV value above which a shirt without a hue is white, not black (0-255).
     kit_white_min_value: 110
-    # Smallest share of a player track's usable (not empty) crops in one colour that is neither
-    # team's kit for the track to be taken for a referee. Tuned on six broadcast clips.
+    # Smallest share of a player track's boxes with a colour in one that is neither team's kit
+    # for the track to be taken for a referee. Tuned on six broadcast clips.
     referee_kit_min_share: 0.5
     # Share of frames read as referee from which a player track in an odd kit is a referee.
     # On six broadcast clips goalkeepers and players in odd kits stay below it.
