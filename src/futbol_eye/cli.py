@@ -36,6 +36,9 @@ README_FILENAME = "README.md"
 DATA_FILENAME = "data.yaml"
 NOT_AVAILABLE = "n/a"
 NOT_PUBLISHED = "Not published."
+DEFAULT_API_HOST = "127.0.0.1"  # loopback: the API is for local or private use
+DEFAULT_API_PORT = 8000
+API_FACTORY = "futbol_eye.api.main:create_app_from_settings"
 ML_EXTRA_HINT = "Install the ml extra: pip install 'futbol-eye[ml]'."
 
 
@@ -248,3 +251,48 @@ def analyze(
         typer.echo(str(path))
     typer.echo(f"processing time: {result.processing_seconds:.1f} s")
     typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
+
+
+@app.command()
+def api(
+    host: Annotated[str, typer.Option("--host", help="Interface to bind.")] = DEFAULT_API_HOST,
+    port: Annotated[int, typer.Option("--port", help="Port to listen on.")] = DEFAULT_API_PORT,
+) -> None:
+    """Serve the HTTP API with uvicorn."""
+    import uvicorn  # noqa: PLC0415 - lazy: service only
+
+    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
+
+    configure_logging(load_settings().log_level)
+    # log_config=None: keep our structlog handlers instead of uvicorn's own configuration.
+    uvicorn.run(API_FACTORY, factory=True, host=host, port=port, log_config=None)
+
+
+@app.command()
+def worker() -> None:
+    """Run an RQ worker: purge expired jobs, preload the models, then process the queue."""
+    import time  # noqa: PLC0415 - lazy: service only
+
+    import rq  # noqa: PLC0415 - lazy: service only
+    from redis import Redis  # noqa: PLC0415 - lazy: service only
+
+    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
+    from futbol_eye.worker import jobs  # noqa: PLC0415 - lazy: loads the pipeline
+    from futbol_eye.worker.store import LocalArtifactStore  # noqa: PLC0415 - lazy: service only
+
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    LocalArtifactStore(settings.storage.root).purge_older_than(
+        settings.queue.job_ttl_s, time.time()
+    )
+    try:
+        jobs.preload_components()
+    except ModuleNotFoundError as exc:
+        _fail(f"{exc}. {ML_EXTRA_HINT}")
+    except ValueError as exc:  # model resolution or an incompatible model file
+        _fail(str(exc))
+    connection = Redis.from_url(settings.queue.redis_url)
+    queue = rq.Queue(settings.queue.queue_name, connection=connection)
+    rq.Worker([queue], connection=connection).work()

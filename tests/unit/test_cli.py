@@ -4,11 +4,15 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import rq
+import uvicorn
 import yaml
+from fakeredis import FakeRedis
 from typer.testing import CliRunner
 
 from futbol_eye import __version__, components
 from futbol_eye.cli import app
+from futbol_eye.config import Settings, StorageConfig
 from futbol_eye.io.video import InvalidVideoError
 from futbol_eye.pipeline import ClipResult
 from futbol_eye.training.metrics import (
@@ -18,6 +22,7 @@ from futbol_eye.training.metrics import (
     build_detection_metrics,
     write_metrics_json,
 )
+from futbol_eye.worker import jobs, store
 
 
 def test_version_command_prints_version() -> None:
@@ -592,3 +597,84 @@ def test_analyze_unexpected_error_propagates(
     )
     assert result.exit_code != 2
     assert isinstance(result.exception, RuntimeError)
+
+
+def _cli_settings(tmp_path: Path) -> Any:
+    return Settings(storage=StorageConfig(root=tmp_path / "data"))
+
+
+def test_api_command_calls_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[Any, dict[str, Any]]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr("futbol_eye.config.load_settings", lambda: _cli_settings(Path("x")))
+    result = CliRunner().invoke(app, ["api", "--host", "0.0.0.0", "--port", "9001"])
+    assert result.exit_code == 0, result.output
+    ((args, kwargs),) = calls
+    assert args == ("futbol_eye.api.main:create_app_from_settings",)
+    assert kwargs["factory"] is True
+    assert kwargs["host"] == "0.0.0.0"
+    assert kwargs["port"] == 9001
+    assert kwargs["log_config"] is None
+
+
+def test_api_command_defaults_to_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.append(k))
+    monkeypatch.setattr("futbol_eye.config.load_settings", lambda: _cli_settings(Path("x")))
+    assert CliRunner().invoke(app, ["api"]).exit_code == 0
+    assert calls[0]["host"] == "127.0.0.1"
+    assert calls[0]["port"] == 8000
+
+
+class _WorkerCalls:
+    def __init__(self) -> None:
+        self.events: list[str] = []
+        self.queues: list[Any] = []
+
+
+def _patch_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _WorkerCalls:
+    calls = _WorkerCalls()
+    settings = _cli_settings(tmp_path)
+    monkeypatch.setattr("futbol_eye.config.load_settings", lambda: settings)
+    monkeypatch.setattr("redis.Redis.from_url", lambda url: FakeRedis())
+    monkeypatch.setattr(
+        store.LocalArtifactStore,
+        "purge_older_than",
+        lambda self, seconds, now: calls.events.append(f"purge:{seconds}") or 0,
+    )
+    monkeypatch.setattr(jobs, "preload_components", lambda: calls.events.append("preload"))
+
+    class FakeWorker:
+        def __init__(self, queues: Any, connection: Any) -> None:
+            calls.queues = queues
+            calls.events.append("worker")
+
+        def work(self) -> bool:
+            calls.events.append("work")
+            return True
+
+    monkeypatch.setattr(rq, "Worker", FakeWorker)
+    return calls
+
+
+def test_worker_command_purges_and_starts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 0, result.output
+    assert calls.events == ["purge:86400", "preload", "worker", "work"]
+    assert [q.name for q in calls.queues] == ["analysis"]
+
+
+def test_worker_command_exits_2_without_ml_extra(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+
+    def missing() -> None:
+        raise ModuleNotFoundError("No module named 'ultralytics'")
+
+    monkeypatch.setattr(jobs, "preload_components", missing)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 2
+    assert "ml extra" in result.output
+    assert "work" not in calls.events

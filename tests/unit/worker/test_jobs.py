@@ -371,3 +371,11 @@ def test_cancel_job_vanishing_mid_call_still_cleans_store(
     _vanish(monkeypatch)
     assert service.cancel_or_delete(JOB) is True
     assert not store.job_dir(JOB).exists()
+
+
+def test_preload_components_builds_once_and_run_analysis_reuses_them(
+    runtime_calls: dict[str, int],
+) -> None:
+    jobs.preload_components()
+    jobs.preload_components()
+    assert runtime_calls == {"load": 1, "build": 1}

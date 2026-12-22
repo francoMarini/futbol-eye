@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from futbol_eye.api.errors import register_error_handlers
+from futbol_eye.api.purge import purge_lifespan
 from futbol_eye.api.schemas import Health, JobCreated, JobStatusResponse, Problem
 from futbol_eye.api.uploads import FILE_FIELD, MULTIPART_MEDIA_TYPE, receive_upload
 from futbol_eye.api.validation import BYTES_PER_MIB, validate_video
@@ -64,7 +65,9 @@ def create_app(
     redis_ping: Callable[[], bool],
 ) -> FastAPI:
     """Build the API around an already wired job service and artifact store."""
+
     app = FastAPI(
+        lifespan=purge_lifespan(store, settings.queue),
         title="FutbolEye API",
         summary="Analyse short football clips: annotated video, radar and statistics.",
     )

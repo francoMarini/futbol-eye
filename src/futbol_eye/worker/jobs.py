@@ -179,6 +179,11 @@ def _get_components(settings: Settings) -> PipelineComponents:
     return _components
 
 
+def preload_components() -> None:
+    """Load the settings and the models now, so the first job does not pay for it."""
+    _get_components(_get_settings())
+
+
 class _ProgressWriter:
     """Writes progress to `job.meta` only when it advanced by `step`; 1.0 is always written."""
 

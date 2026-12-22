@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fastapi.testclient import TestClient
 from tests.api.support import EnvFactory
 
 
@@ -26,3 +27,9 @@ def test_readyz_503_when_ping_raises(make_env: EnvFactory) -> None:
     response = make_env(ping=boom).client.get("/readyz")
     assert response.status_code == 503
     assert "redis is down" not in response.text
+
+
+def test_lifespan_runs_and_shuts_down_cleanly(make_env: EnvFactory) -> None:
+    env = make_env()
+    with TestClient(env.app) as client:
+        assert client.get("/healthz").status_code == 200

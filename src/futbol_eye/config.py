@@ -21,6 +21,8 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from futbol_eye.logging import LogLevel
+
 Channel = Annotated[int, Field(ge=0, le=255)]
 BgrColor = tuple[Channel, Channel, Channel]
 
@@ -323,6 +325,13 @@ class QueueConfig(_Frozen):
         default=86400,
         description="Seconds a finished job is kept (24 h).",
     )
+    queue_name: str = Field(
+        default="analysis", min_length=1, description="RQ queue shared by the API and the worker."
+    )
+    purge_interval_s: PositiveInt = Field(
+        default=3600,
+        description="Seconds between purges of expired job artifacts in the API process.",
+    )
     progress_step: float = Field(
         default=0.01,
         gt=0,
@@ -357,6 +366,7 @@ class Settings(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     queue: QueueConfig = Field(default_factory=QueueConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    log_level: LogLevel = Field(default="INFO", description="Log level of the api and worker.")
 
     @classmethod
     def settings_customise_sources(
