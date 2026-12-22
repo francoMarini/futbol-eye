@@ -11,6 +11,26 @@
   approach in `src/futbol_eye/teams/` (embed torso crops, reduce, cluster with KMeans, then
   vote per track) follows the one shown in that project. See ADR 0005. No code is copied.
 
+## Training data
+
+Both datasets are publicly available on Roboflow Universe under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Their frames come from the DFL Bundesliga
+Data Shootout on Kaggle, whose data is marked "Competition-Use Only": the CC BY 4.0 licence covers the
+annotations only. No training image is in this repository or next to the weights. See ADR 0002.
+
+- Detector: [football-players-detection-3zvbc](https://universe.roboflow.com/roboflow-jvuqo/football-players-detection-3zvbc)
+  by `roboflow-jvuqo`, version 20.
+- Pitch keypoints: [football-field-detection-f07vi](https://universe.roboflow.com/roboflow-jvuqo/football-field-detection-f07vi)
+  by `roboflow-jvuqo`, version 18.
+
+## Models
+
+- [Ultralytics YOLO26](https://github.com/ultralytics/ultralytics) (AGPL-3.0): `yolo26s.pt` and
+  `yolo26n-pose.pt` are the base weights of the two published models, and `yolo26n.pt` is the COCO
+  fallback detector.
+- [google/siglip-base-patch16-224](https://huggingface.co/google/siglip-base-patch16-224)
+  (Apache-2.0): embeds the shirt crops for the team assignment. It is used as published.
+
 ## Test fixture frames
 
 - `tests/fixtures/frames/frame_1.jpg`, `frame_2.jpg`, `frame_3.jpg`: three frames (seek times
