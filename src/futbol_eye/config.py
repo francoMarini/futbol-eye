@@ -323,6 +323,12 @@ class QueueConfig(_Frozen):
         default=86400,
         description="Seconds a finished job is kept (24 h).",
     )
+    progress_step: float = Field(
+        default=0.01,
+        gt=0,
+        le=1,
+        description="Smallest progress increase written to the job; 1.0 is always written.",
+    )
 
 
 class StorageConfig(_Frozen):

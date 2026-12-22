@@ -15,6 +15,7 @@ import numpy as np
 import structlog
 
 from futbol_eye.config import PipelineConfig
+from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.domain.types import HomographyStatus
 from futbol_eye.io.video import probe
 from futbol_eye.pipeline.analysis import build_series, fit_teams, post_process, track_roles
@@ -29,11 +30,6 @@ _PASS1_END = 0.6
 _TEAMS_END = 0.7
 _POST_END = 0.75
 _DONE = 1.0
-
-ANNOTATED_NAME = "annotated.mp4"
-RADAR_NAME = "radar.json"
-STATS_NAME = "stats.json"
-HEATMAP_NAME = "heatmap.png"
 
 
 class _Progress:
@@ -95,20 +91,20 @@ def analyze_clip(
     analysis = post_process(scan, roles, teams, series, fps, cfg)
     report(_POST_END)
 
-    annotated = out_dir / ANNOTATED_NAME
+    annotated = out_dir / ArtifactName.ANNOTATED.value
     pass2 = report.span(_POST_END, _DONE)
     render_video(video, annotated, scan, analysis, cfg, fps, lambda i: pass2((i + 1) / n))
 
-    radar = out_dir / RADAR_NAME
+    radar = out_dir / ArtifactName.RADAR.value
     radar.write_text(radar_doc(scan, analysis, components.pitch, fps).model_dump_json())
-    heatmap = out_dir / HEATMAP_NAME
+    heatmap = out_dir / ArtifactName.HEATMAP.value
     write_heatmap(heatmap, analysis, components.pitch, cfg)
 
     reliable = sum(r.homography.status is HomographyStatus.RELIABLE for r in scan.records)
     share = reliable / n
     clip = ClipInfo(duration_s=n / fps, fps=fps, width=info.width, height=info.height)
     seconds = time.perf_counter() - start
-    stats = out_dir / STATS_NAME
+    stats = out_dir / ArtifactName.STATS.value
     stats.write_text(
         stats_doc(analysis, clip, components.model_revisions, seconds).model_dump_json()
     )

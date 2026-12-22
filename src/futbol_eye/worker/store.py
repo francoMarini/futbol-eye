@@ -9,21 +9,15 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
+
+from futbol_eye.domain.artifacts import ArtifactName
 
 _JOB_ID_RE = re.compile(r"[0-9a-f]{32}")
 UPLOAD_NAME = "upload"
 
-
-class ArtifactName(StrEnum):
-    """File names of the pipeline outputs inside a job directory."""
-
-    ANNOTATED = "annotated.mp4"
-    RADAR = "radar.json"
-    STATS = "stats.json"
-    HEATMAP = "heatmap.png"
+__all__ = ["UPLOAD_NAME", "ArtifactName", "ArtifactStore", "LocalArtifactStore"]
 
 
 class ArtifactStore(Protocol):
