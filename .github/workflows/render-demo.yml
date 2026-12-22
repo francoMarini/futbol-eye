@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/francomarini/futbol-eye:edge
+  IMAGE_NAME: ghcr.io/francomarini/futbol-eye
 
 jobs:
   render:
@@ -27,13 +27,20 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
           df -h /
-      # edge is built from main after each merge: the digest tells which build made this demo.
+      # The image of this commit, not edge: the catalogue and the page come from the checkout, and
+      # all three must match. docker.yml pushes it for the commits on main. The digest tells which
+      # build made this demo.
       - name: Pull the image
         timeout-minutes: 15
         run: |
-          docker pull --quiet "$IMAGE"
-          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
-          echo "Image: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          image="$IMAGE_NAME:sha-${GITHUB_SHA::7}"
+          if ! docker pull --quiet "$image"; then
+            echo "::error::cannot pull $image. The Docker workflow pushes it from main: wait until its run for this commit is done, then re-run this one"
+            exit 1
+          fi
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          echo "Image: \`$image\`, \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
       - uses: ./.github/actions/model-cache
         with:
           image: ${{ env.IMAGE }}
@@ -143,12 +150,22 @@ jobs:
           path: ${{ runner.temp }}/site
           run-id: ${{ inputs.publish_run }}
           github-token: ${{ github.token }}
-      # The upload deletes what the site lacks, so an incomplete site must not get there.
+      # The upload deletes what the site lacks, so an incomplete site must not get there. A key
+      # missing from the manifest reads as "null", which is no file either.
       - name: Check the site
         run: |
           for file in README.md index.html manifest.json; do
             test -f "$RUNNER_TEMP/site/$file" || { echo "::error::$file is missing"; exit 1; }
           done
+          listed=$(jq -r '.clips[] | .video, .stats, .poster' "$RUNNER_TEMP/site/manifest.json")
+          if [[ -z $listed ]]; then
+            echo "::error::manifest.json lists no clips"
+            exit 1
+          fi
+          while IFS= read -r file; do
+            test -f "$RUNNER_TEMP/site/$file" ||
+              { echo "::error::manifest.json lists '$file', which is missing"; exit 1; }
+          done <<< "$listed"
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true

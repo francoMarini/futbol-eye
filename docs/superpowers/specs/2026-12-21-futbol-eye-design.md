@@ -188,7 +188,7 @@ flowchart LR
 - Redis uses the official image.
 - Scaling is shown with `docker compose up --scale worker=3`.
 - The image is built in CI and published to GHCR:
-  - `:edge` from `main`;
+  - `:edge` and `:sha-<short>` from `main`;
   - `:vX.Y.Z` from SemVer tags.
 - The Static Space never runs the API/worker stack. The README explains this with the diagram
   above.
@@ -320,6 +320,7 @@ values below are initial defaults.
   - The path may break and start again elsewhere for a fixed cost.
   - Scores are weighted by the frame duration, so they do not depend on the frame rate.
   - It works in image space, with or without the pitch model. No link crosses a scene cut.
+  - The settings were tuned on three clips and checked by eye on three others (ADR 0006).
 - **Pitch position:** the chosen candidate, projected when there is a homography.
 - **Gaps:** gaps of up to ~1 s are interpolated linearly in image space and in pitch space when
   available. Longer gaps stay empty, and so do gaps across a scene cut or across a place where
@@ -492,10 +493,10 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
 
 | Workflow | Jobs | Notes |
 |---|---|---|
-| `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate) | Core deps only. A badge per job |
-| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
-| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector and pitch weights |
-| `render-demo.yml` (`workflow_dispatch`) | Download sources, cut segments, run the pipeline in the image, generate the GIF and keep the site as an artifact. A second run with `publish_run` uploads that artifact to the Space | What is published is what the owner looked at. `HF_TOKEN` reaches only the upload step. Records the processing time per clip |
+| `ci.yml` (PR + main) | `lint` (ruff check + format check), `typecheck` (mypy strict on `src/futbol_eye`), `test` (pytest + coverage gate), `test-py313` (the same tests on Python 3.13, which Colab runs, without the gate), `space` (Playwright smoke test of the demo page in Chromium) | Core deps only, plus Playwright in `space`. A badge per job |
+| `docker.yml` | Build the multi-stage image. Push to GHCR on main (`:edge` and `:sha-<short>`); `release.yml` pushes the version tags | Free disk first. CPU-only torch |
+| `e2e.yml` | Build the image, `docker compose up`, POST a ~3 s fixture clip, poll until `succeeded`, assert the artifacts exist and validate | HF cache in `actions/cache`. Uses our pinned detector, with the pitch model disabled as by default; only the integration tests load the pitch weights |
+| `render-demo.yml` (`workflow_dispatch`) | Download sources, cut segments, run the pipeline in the image of the same commit, generate the GIF and keep the site as an artifact. A second run with `publish_run` uploads that artifact to the Space | What is published is what the owner looked at. `HF_TOKEN` reaches only the upload step. Records the processing time per clip |
 | `release.yml` (tags) | Publish the versioned image | — |
 | Dependabot | uv, GitHub Actions, Docker, weekly | — |
 

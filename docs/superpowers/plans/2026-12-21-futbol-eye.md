@@ -642,8 +642,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   label font scale, possession bar height as a fraction of the frame height).
 - Produces:
   - `palette.team_colors(kits, cfg) -> TeamColors` (display colours of teams 0 and 1 from their
-    kit colours; the Space reads them as hex from `StatsDoc.team_colors`), `REFEREE_COLOR`,
-    `BALL_COLOR`.
+    kit colours; the Space reads them as hex from `StatsDoc.team_colors`).
   - `def draw_frame(frame: NDArray[np.uint8], tracks: Tracks, teams: Mapping[int, int],
     speeds_kmh: Mapping[int, float], ball_xy: FloatArray, ball_interpolated: bool,
     owner_id: int | None, possession: Mapping[int, float], team_colors: TeamColors,
@@ -1454,27 +1453,37 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 - [ ] **Step 1: OWNER:** create the Static Space on Hugging Face (`sdk: static`), or approve
       creating it with the owner's token. Add `HF_TOKEN` to the GitHub repo secrets.
 - [ ] **Step 2: Write the workflow.**
-  - Trigger: `workflow_dispatch` with the input `publish: boolean`.
-  - Steps:
+  - Trigger: `workflow_dispatch` with the optional input `publish_run`, the id of an earlier render
+    run. Empty means render. What is published is then exactly what the owner looked at.
+  - Without `publish_run`, the job `render`:
     - free disk;
-    - pull `ghcr.io/francomarini/futbol-eye:edge`;
+    - pull `ghcr.io/francomarini/futbol-eye:sha-<short>` of the commit it runs on, so that the image,
+      the catalogue and the page match;
     - download the sources in bounded byte ranges, one at a time and paced below the limit that
       Wikimedia sends in `x-ratelimit-limit`. Unbounded requests from runners got HTTP 429;
     - run `futbol-eye render-demo` inside the container, and write the time per clip to the step
       summary;
-    - upload `build/space` as an artifact.
-  - If `publish`, run `huggingface_hub upload_folder` to the Space, using `space/` and the
-    rendered assets.
-  - Always upload `demo.gif` as an artifact (for Task 43).
+    - upload the site, `space/` plus the rendered assets, as the artifact `demo-site`, and
+      `demo.gif` as `demo-gif` (for Task 43). Both are kept for 14 days.
+  - With `publish_run`, the job `publish`: check that the run is a successful render on `main` and
+    that its site is complete, then run `huggingface_hub upload_folder` to the Space.
 - [ ] **Step 3: Commit.** Message `ci: render-demo workflow publishing to the static space`.
 - [ ] **Milestone closing task** (the workflow runs only after merge, in Task 42).
 
 ### Task 42: Render and publish the demo
 
-- [ ] Run `gh workflow run render-demo.yml -f publish=false`. Read the processing time per clip
-      (target ≤ 600 s).
-- [ ] **GATE/OWNER:** look at every rendered clip (teams, tracks, ball), swap in an alternate where
-      one is poor, then run with `publish=true`.
+The first two steps come now. The others come after Task 43 is merged, because the page sends the
+reader to the list of known errors in the README.
+
+- [ ] When the Docker workflow has pushed the image of the commit, run
+      `gh workflow run render-demo.yml`. Read the processing time per clip (target ≤ 600 s).
+- [ ] **GATE/OWNER:** look at every rendered clip (teams, tracks, ball) and swap in an alternate
+      where one is poor.
+- [ ] **After Task 43:** check the Commons licence review of `dob` and `beltinci` again, and that
+      their YouTube pages still show the CC licence, as `CREDITS.md` asks. Update `CREDITS.md`: the
+      review status, and "Changes that will be made" to the past tense.
+- [ ] Publish with `gh workflow run render-demo.yml -f publish_run=<id of the render run>`. Render
+      again first if the artifact has expired (14 days) or if the clips or the page have changed.
 - [ ] Verify that the Space loads, plays all 4 clips and shows the attributions. Take a screenshot.
 
 ---
@@ -1503,6 +1512,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   - the project structure;
   - tests (markers and how coverage is gated);
   - limitations, which must cover:
+    - the known errors of the demo, clip by clip (the Space page refers to this list);
     - a single camera, so off-screen players are unseen and distances cover visible time
       only;
     - domain shift, and why the pitch model is off by default (ADR 0012);
