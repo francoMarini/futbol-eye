@@ -339,6 +339,17 @@ def test_analysis_without_pitch_writes_no_radar_or_heatmap(
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
+def test_analysis_without_pitch_removes_leftover_radar_and_heatmap(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("radar.json", "heatmap.png", "notes.txt"):
+        (out / name).write_text("from before")
+    _run(tmp_path, replace(_components(), keypoints=None))
+    assert {p.name for p in out.iterdir()} == {"annotated.mp4", "stats.json", "notes.txt"}
+    assert (out / "notes.txt").read_text() == "from before"
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
 def test_annotated_video_has_no_speed_label_without_pitch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

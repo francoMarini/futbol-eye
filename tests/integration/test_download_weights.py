@@ -16,7 +16,7 @@ LOAD_TIMEOUT_S = 180
 LOAD_COMPONENTS = """
 from futbol_eye.components import build_components
 from futbol_eye.config import load_settings
-build_components(load_settings())
+assert build_components(load_settings()).keypoints is not None
 """
 
 

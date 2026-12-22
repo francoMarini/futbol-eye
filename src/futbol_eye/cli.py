@@ -219,7 +219,8 @@ def analyze(
     """Analyse a clip and print the paths of the generated artifacts.
 
     The radar and the heatmap are written only when the pitch model is enabled
-    (FUTBOL_EYE_MODELS__PITCH_ENABLED).
+    (FUTBOL_EYE_MODELS__PITCH_ENABLED). Otherwise, a radar.json or heatmap.png left in the output
+    folder by an earlier run is removed.
 
     The input checks (video readable, constant frame rate, `--out` usable) run before any model is
     downloaded.

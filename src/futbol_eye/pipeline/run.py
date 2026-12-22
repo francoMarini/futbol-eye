@@ -67,7 +67,8 @@ def analyze_clip(
     """Analyse one clip and write `annotated.mp4` and `stats.json`.
 
     With a pitch model (`components.keypoints`) it also writes `radar.json` and `heatmap.png`,
-    even when no frame gets a homography.
+    even when no frame gets a homography. Without one it removes files of those two names left in
+    `out_dir` by an earlier run, as they would not match the new `stats.json`.
 
     `out_dir` is created if missing. On failure the artifacts written so far are left in
     `out_dir`; removing them is the caller's job.
@@ -108,6 +109,9 @@ def analyze_clip(
         write_heatmap(heatmap, analysis, components.pitch, cfg)
         reliable = sum(r.homography.status is HomographyStatus.RELIABLE for r in scan.records)
         share = reliable / n
+    else:
+        for name in (ArtifactName.RADAR, ArtifactName.HEATMAP):
+            (out_dir / name.value).unlink(missing_ok=True)
 
     clip = ClipInfo(duration_s=n / fps, fps=fps, width=info.width, height=info.height)
     seconds = time.perf_counter() - start
