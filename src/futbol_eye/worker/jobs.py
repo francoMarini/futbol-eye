@@ -31,6 +31,8 @@ from futbol_eye.worker.store import UPLOAD_NAME, ArtifactStore, LocalArtifactSto
 _log = structlog.get_logger(__name__)
 
 _PROGRESS_KEY = "progress"
+# Hash field marking a running job the API deleted; the job then only waits to expire.
+_DELETED_FIELD = "futbol_eye_deleted"
 _ERROR_KEY = "error"
 _DONE = 1.0
 _GENERIC_ERROR = "job failed"
@@ -133,6 +135,8 @@ class JobService:
 
     def _fetch(self, job_id: str) -> Job | None:
         self._store.job_dir(job_id)  # validates the id
+        if self._connection.hexists(Job.key_for(job_id), _DELETED_FIELD):
+            return None
         try:
             return Job.fetch(job_id, connection=self._connection)
         except NoSuchJobError:
@@ -160,7 +164,8 @@ class JobService:
     def cancel_or_delete(self, job_id: str) -> bool:
         """Stop the job if it is pending or running, and remove everything kept for it.
 
-        Returns False when neither the queue nor the store knows the job.
+        Returns False when neither the queue nor the store knows the job. A running job is
+        not deleted from Redis but retired (see `_retire`); it reads as unknown from then on.
         """
         job = self._fetch(job_id)
         known = job is not None or self._store.job_dir(job_id).exists()
@@ -175,12 +180,27 @@ class JobService:
         except InvalidJobOperation:  # already gone: nothing left to stop
             return
         if status is RqStatus.STARTED:
-            # InvalidJobOperation: not attached to a worker yet; deleting the job is enough.
+            # InvalidJobOperation: not attached to a worker yet; retiring the job is enough.
             with contextlib.suppress(InvalidJobOperation):
                 send_stop_job_command(self._connection, job.id)
-        elif status in (RqStatus.QUEUED, RqStatus.DEFERRED, RqStatus.SCHEDULED):
+            self._retire(job)
+            return
+        if status in (RqStatus.QUEUED, RqStatus.DEFERRED, RqStatus.SCHEDULED):
             job.cancel()
         job.delete()
+
+    def _retire(self, job: Job) -> None:
+        """Hide a running job and let its hash expire instead of deleting it.
+
+        The stop is asynchronous: the worker still writes progress and then the stopped
+        status to the job hash after this call. Had the hash been deleted, those writes would
+        recreate it without an expiry. Kept with a TTL, later writes leave the TTL in place
+        (RQ's failure handling sets `failure_ttl` again), so no key outlives `job_ttl_s`.
+        """
+        with self._connection.pipeline() as pipe:
+            pipe.hset(job.key, _DELETED_FIELD, 1)
+            pipe.expire(job.key, self._cfg.job_ttl_s)
+            pipe.execute()
 
 
 _settings: Settings | None = None

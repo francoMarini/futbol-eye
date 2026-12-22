@@ -324,6 +324,28 @@ def test_cancel_running_job_sends_stop_and_deletes(
     assert not store.job_dir(JOB).exists()
 
 
+def test_delete_running_job_leaves_no_key_without_expiry(
+    redis: FakeRedis, store: LocalArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop is asynchronous: the worker writes to the job after the API answered."""
+    _upload(store)
+    cfg = QueueConfig(job_ttl_s=456)
+    service = JobService(Queue(connection=redis, is_async=True), store, cfg)
+    service.submit(JOB)
+    worker_side = Job.fetch(JOB, connection=redis)
+    worker_side.set_status(RqStatus.STARTED)
+    redis.persist(Job.key_for(JOB))  # rq persists the key when a worker starts the job
+    monkeypatch.setattr(jobs, "send_stop_job_command", lambda _conn, _job_id: None)
+    assert service.cancel_or_delete(JOB) is True
+    worker_side.meta["progress"] = 0.5
+    worker_side.save_meta()  # a progress write still in flight
+    worker_side.set_status(RqStatus.STOPPED)  # the worker's stop handling
+    assert 0 < redis.ttl(Job.key_for(JOB)) <= cfg.job_ttl_s
+    assert service.get(JOB) is None
+    assert service.cancel_or_delete(JOB) is False
+    assert not store.job_dir(JOB).exists()
+
+
 def test_cancel_running_job_not_yet_assigned_to_worker(
     redis: FakeRedis, store: LocalArtifactStore
 ) -> None:
