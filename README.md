@@ -275,8 +275,8 @@ docs/        design decisions, training guide, specification
 ### Known errors of the demo, clip by clip
 
 - `dob`: in the first 6 s the marker is often a guess away from the ball, so possession there can go to
-  the wrong player or team. At 0.9 s and 2.5 s a blue player has the ball and the ring is under a yellow
-  one. In the first second some players have two boxes and two numbers, and a blue player on the ground
+  the wrong player or team. At 0.9 s a blue player has the ball and the ring is under a yellow one. In
+  the first second some players have two boxes and two numbers, and a blue player on the ground
   has none. A coach on the touchline is counted as a blue player, and people in orange bibs beyond the
   far touchline are drawn as referees.
 - `ilirija`: from about 12 s the marker is on a shoe or a guess, so possession at the end is unreliable.
