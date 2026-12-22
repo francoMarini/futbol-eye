@@ -1,0 +1,38 @@
+# Licensed source clips of the public demo. Attribution and changes: CREDITS.md.
+# Approved alternates, not rendered: bilje (start 822 s), beltinci (start 2688 s).
+- slug: dob
+  title: "2. SNL - 27. krog - Nafta 1903 0-0 (0-0) Roltek Dob - 1. polčas"
+  source_url: "https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm"
+  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ec/2._SNL_-_27._krog_-_Nafta_1903_0-0_%280-0%29_Roltek_Dob_-_1._pol%C4%8Das.webm/2._SNL_-_27._krog_-_Nafta_1903_0-0_%280-0%29_Roltek_Dob_-_1._pol%C4%8Das.webm.720p.vp9.webm"
+  start_s: 324
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: ilirija
+  title: "2. SNL - 30. krog - Nafta 1903 5-0 (2-0) Ilirija 1911 - 1. polčas"
+  source_url: "https://commons.wikimedia.org/wiki/File:2._SNL_-_30._krog_-_Nafta_1903_5-0_(2-0)_Ilirija_1911_-_1._pol%C4%8Das.webm"
+  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/ce/2._SNL_-_30._krog_-_Nafta_1903_5-0_%282-0%29_Ilirija_1911_-_1._pol%C4%8Das.webm/2._SNL_-_30._krog_-_Nafta_1903_5-0_%282-0%29_Ilirija_1911_-_1._pol%C4%8Das.webm.720p.vp9.webm"
+  start_s: 78
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: bravo
+  title: "NK Bravo - NK Nafta 1903 2-1 - 1. polčas"
+  source_url: "https://commons.wikimedia.org/wiki/File:NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm"
+  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/4/4c/NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm/NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm.720p.vp9.webm"
+  start_s: 1134
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"
+- slug: sampion
+  title: "Nafta 1903 5-0 Šampion Celje (24.02.2019) 1. polčas"
+  source_url: "https://commons.wikimedia.org/wiki/File:Nafta_1903_5-0_%C5%A0ampion_Celje_(24.02.2019)_1._pol%C4%8Das.webm"
+  download_url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/3c/Nafta_1903_5-0_%C5%A0ampion_Celje_%2824.02.2019%29_1._pol%C4%8Das.webm/Nafta_1903_5-0_%C5%A0ampion_Celje_%2824.02.2019%29_1._pol%C4%8Das.webm.720p.vp9.webm"
+  start_s: 240
+  duration_s: 18
+  license: CC-BY-3.0
+  attribution: "NK Nafta 1903"
+  license_url: "https://creativecommons.org/licenses/by/3.0/"

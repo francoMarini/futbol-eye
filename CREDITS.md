@@ -33,3 +33,24 @@
   Attribution: "NK Nafta 1903".
   On 2026-12-22 the YouTube source page still showed "Creative Commons Attribution license
   (reuse allowed)". Commons licence review pending; re-check before publishing.
+
+## Demo clips
+
+The public demo uses one 18 s segment of each of these four videos by NK Nafta 1903, licensed
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The list, with start times, is in
+`demo/clips.yaml`. Attribution: "NK Nafta 1903".
+
+- `dob`: [2. SNL - 27. krog - Nafta 1903 0-0 (0-0) Roltek Dob - 1. polčas](https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
+  Original source: [YouTube](https://www.youtube.com/watch?v=xZF-EBKvzBc).
+- `ilirija`: [2. SNL - 30. krog - Nafta 1903 5-0 (2-0) Ilirija 1911 - 1. polčas](https://commons.wikimedia.org/wiki/File:2._SNL_-_30._krog_-_Nafta_1903_5-0_(2-0)_Ilirija_1911_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
+  Original source: [YouTube](https://www.youtube.com/watch?v=BbCRZu0f708).
+- `bravo`: [NK Bravo - NK Nafta 1903 2-1 - 1. polčas](https://commons.wikimedia.org/wiki/File:NK_Bravo_-_NK_Nafta_1903_2-1_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
+  Original source: [YouTube](https://www.youtube.com/watch?v=MB7wPM7QOFg).
+- `sampion`: [Nafta 1903 5-0 Šampion Celje (24.02.2019) 1. polčas](https://commons.wikimedia.org/wiki/File:Nafta_1903_5-0_%C5%A0ampion_Celje_(24.02.2019)_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
+  Original source: [YouTube](https://www.youtube.com/watch?v=gFGoKRSCMqs).
+
+Changes that will be made to each: cut to 18 s, re-encoded, audio removed, analysis overlay
+drawn on top.
+On 2026-12-22 each YouTube page showed "Creative Commons Attribution license (reuse allowed)".
+The Commons licence review is done for `ilirija`, `bravo` and `sampion` and still pending for
+`dob`; re-check before publishing.
