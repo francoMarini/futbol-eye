@@ -30,7 +30,7 @@ def synthetic_video(tmp_path: Path) -> SyntheticVideoFactory:
         assert writer.isOpened()
         try:
             for i in range(n_frames):
-                frame = np.full((height, width, 3), 20 + 10 * i, dtype=np.uint8)
+                frame = np.full((height, width, 3), (20 + 10 * i) % 256, dtype=np.uint8)
                 writer.write(frame)
         finally:
             writer.release()

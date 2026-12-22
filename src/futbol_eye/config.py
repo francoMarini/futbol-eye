@@ -310,6 +310,10 @@ class ApiConfig(_Frozen):
     max_upload_mb: PositiveInt = Field(default=100, description="Largest accepted upload, MB.")
     max_clip_s: PositiveInt = Field(default=30, description="Longest accepted clip, s.")
     max_input_height: PositiveInt = Field(default=1080, description="Tallest accepted input, px.")
+    allowed_media_types: frozenset[str] = Field(
+        default=frozenset({"video/mp4", "video/quicktime", "video/webm", "video/x-matroska"}),
+        description="Accepted upload media types, lower-case and without parameters.",
+    )
 
 
 class QueueConfig(_Frozen):
