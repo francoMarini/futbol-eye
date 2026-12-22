@@ -17,6 +17,7 @@ dependencies = [
     "structlog>=24",
     "typer>=0.12",
     "fastapi>=0.110",
+    "python-multipart>=0.0.9",
     "uvicorn>=0.30",
     "rq>=2",
     "redis>=5",
@@ -53,6 +54,7 @@ dev = [
     "playwright",
     "types-pyyaml>=6.0.12.20261220",
     "fakeredis>=2.42.0",
+    "httpx2>=2",
 ]
 
 [build-system]
