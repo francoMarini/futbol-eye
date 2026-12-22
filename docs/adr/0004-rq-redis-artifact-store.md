@@ -50,7 +50,8 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
 - The worker is RQ's `SpawnWorker`: every job runs in a new Python process, which loads the models
   itself. The worker process never loads them. At start-up it checks that the `ml` extra is
   installed and downloads the pinned weights, so a bad setup fails at once and no job waits for a
-  download.
+  download. The COCO fallback detector is the exception: Ultralytics fetches that small file when a
+  job first loads it.
   - Cause: RQ's default `Worker` forks a process per job, and the first design loaded the models
     before the fork to share them. The OpenMP runtimes behind torch and numba do not support that:
     their thread pools do not survive a fork.
@@ -71,6 +72,13 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
 - RQ's `SimpleWorker` runs jobs in the worker process. There is no job process to kill, so stopping
   a running job (`DELETE`) would not work.
 
+## Consequences
+
+Disk use is bounded by roughly the TTL times the submission rate. A client must fetch its
+results within 24 h. With a shared volume the API and worker must run on the same host or on
+a network filesystem. The artifact names are defined once, in `domain/artifacts.py`
+(`ArtifactName`), which both the pipeline and the store use.
+
 ## Known limitations
 
 - `SpawnWorker` passes the Redis connection settings to the job process in its command line. A
@@ -80,10 +88,3 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   Redis.
 - A model file that downloads but cannot be used, such as one with unexpected classes, fails the
   first job and not the start of the worker.
-
-## Consequences
-
-Disk use is bounded by roughly the TTL times the submission rate. A client must fetch its
-results within 24 h. With a shared volume the API and worker must run on the same host or on
-a network filesystem. The artifact names are defined once, in `domain/artifacts.py`
-(`ArtifactName`), which both the pipeline and the store use.
