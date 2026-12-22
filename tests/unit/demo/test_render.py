@@ -25,13 +25,15 @@ from futbol_eye.pipeline import ClipResult
 REVISIONS = {"detector": "coco:yolo26s.pt", "pitch": "disabled", "siglip": "repo@sha"}
 FPS = 2.0
 CLIP_S = 15
+GREY_STEP = 8
 SECONDS = {"one": 12.5, "two": 30.0}
 
 
 def _entry(slug: str, **over: Any) -> dict[str, Any]:
     return {
         "slug": slug,
-        "title": f"Match {slug}",
+        "title": f"Title {slug}",
+        "match": f"Match {slug}",
         "source_url": f"https://example.org/{slug}",
         "download_url": f"https://example.org/{slug}.webm",
         "start_s": 3,
@@ -61,6 +63,7 @@ class _Env:
         self.built = 0
         self.analyzed: list[tuple[Path, Path, Any]] = []
         self.ffmpeg_log = tmp_path / "ffmpeg.log"
+        self.annotated = _video(tmp_path / "annotated.avi", CLIP_S)
 
     def write_catalog(self, entries: list[dict[str, Any]]) -> None:
         self.catalog.write_text(yaml.safe_dump(entries), encoding="utf-8")
@@ -80,10 +83,11 @@ class _Env:
 
 
 def _video(path: Path, seconds: float) -> Path:
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), FPS, (16, 16))
+    """A video whose frames get brighter, by `GREY_STEP` levels each."""
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), FPS, (32, 16))
     assert writer.isOpened()
-    for _ in range(round(seconds * FPS)):
-        writer.write(np.zeros((16, 16, 3), dtype=np.uint8))
+    for index in range(round(seconds * FPS)):
+        writer.write(np.full((16, 32, 3), index * GREY_STEP, dtype=np.uint8))
     writer.release()
     return path
 
@@ -113,7 +117,7 @@ def _fake_pipeline(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
         env.analyzed.append((video, out_dir, comps))
         assert video.is_file()
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "annotated.mp4").write_bytes(b"mp4")
+        shutil.copy(env.annotated, out_dir / "annotated.mp4")
         (out_dir / "stats.json").write_text("{}")
         return ClipResult(
             annotated=out_dir / "annotated.mp4",
@@ -144,12 +148,15 @@ def _manifest(env: _Env) -> Manifest:
 def _manifest_clip(**over: Any) -> ManifestClip:
     fields: dict[str, Any] = {
         "slug": "one",
-        "title": "Match one",
+        "title": "Title one",
+        "match": "Match one",
         "source_url": "https://example.org/one",
         "attribution": "NK Nafta 1903",
+        "license": "CC-BY-3.0",
         "license_url": "https://creativecommons.org/licenses/by/3.0/",
         "video": "clips/one/annotated.mp4",
         "stats": "clips/one/stats.json",
+        "poster": "clips/one/poster.jpg",
         "processing_seconds": 12.5,
     }
     return ManifestClip(**(fields | over))
@@ -179,6 +186,7 @@ def test_render_writes_manifest_and_assets(env: _Env) -> None:
     for clip in manifest.clips:
         assert (out / clip.video).is_file()
         assert (out / clip.stats).is_file()
+        assert (out / clip.poster).is_file()
     assert manifest.models == REVISIONS
     assert manifest.generated_at.utcoffset() == timedelta(0)
     assert (out / "demo.gif").is_file()
@@ -212,6 +220,28 @@ def test_render_cuts_with_the_approved_arguments_and_makes_the_gif(env: _Env) ->
         assert part in graph
     assert gif[gif.index("-loop") + 1] == "0"
     assert gif[-1] == str(env.out.resolve() / "demo.gif")
+
+
+def test_poster_is_the_middle_frame_as_a_640_px_wide_jpeg(env: _Env) -> None:
+    assert env.invoke().exit_code == 0
+
+    path = env.out / "clips" / "one" / "poster.jpg"
+    assert path.read_bytes().startswith(b"\xff\xd8\xff")
+    poster = cv2.imread(str(path))
+    assert poster is not None
+    assert poster.shape == (320, 640, 3)
+    middle = round(CLIP_S * FPS) // 2
+    assert float(poster.mean()) == pytest.approx(middle * GREY_STEP, abs=GREY_STEP / 2 - 1)
+
+
+def test_render_fails_when_the_annotated_video_cannot_be_read(env: _Env) -> None:
+    env.annotated.write_bytes(b"not a video")
+
+    result = env.invoke()
+
+    assert result.exit_code == 2
+    assert "clip one: cannot open video" in result.output
+    assert not (env.out / "manifest.json").exists()
 
 
 def test_render_fails_when_a_source_is_missing(env: _Env) -> None:
@@ -294,8 +324,46 @@ def test_render_leaves_no_manifest_when_a_clip_fails(
 
     assert result.exit_code == 2
     assert "clip two: no decodable frames" in result.output
-    # The manifest of the earlier run would describe files that this run overwrote.
+    # The manifest and the GIF of the earlier run would describe files that this run overwrote.
     assert not (env.out / "manifest.json").exists()
+    assert not (env.out / "demo.gif").exists()
+
+
+def test_render_leaves_no_manifest_when_the_gif_fails(env: _Env) -> None:
+    assert env.invoke().exit_code == 0
+    ffmpeg = env.root / "bin" / "ffmpeg"
+    script = ffmpeg.read_text()
+    ffmpeg.write_text(
+        script.replace("#!/bin/sh\n", '#!/bin/sh\ncase "$*" in *palettegen*) exit 1;; esac\n')
+    )
+
+    result = env.invoke()
+
+    assert result.exit_code == 2
+    assert "demo GIF" in result.output
+    assert not (env.out / "manifest.json").exists()
+    assert not (env.out / "demo.gif").exists()
+
+
+@pytest.mark.parametrize("stage", ["cut", "models"])
+def test_render_keeps_the_earlier_demo_when_it_fails_before_the_first_analysis(
+    env: _Env, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    assert env.invoke().exit_code == 0
+    earlier = (env.out / "manifest.json").read_bytes()
+    if stage == "cut":
+        _fake_ffmpeg(env, monkeypatch, cut_s=CLIP_S - 2)
+    else:
+
+        def fail(_settings: Any) -> None:
+            raise ValueError("detector_revision is not pinned")
+
+        monkeypatch.setattr(components, "build_components", fail)
+
+    assert env.invoke().exit_code == 2
+
+    assert (env.out / "manifest.json").read_bytes() == earlier
+    assert (env.out / "demo.gif").is_file()
 
 
 def test_render_keeps_other_files_and_lists_only_the_catalogue(env: _Env) -> None:

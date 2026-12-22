@@ -15,6 +15,7 @@ def _entry(**overrides: Any) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "slug": "dob",
         "title": "A match",
+        "match": "One v Two",
         "source_url": "https://commons.wikimedia.org/wiki/File:A.webm",
         "download_url": "https://upload.wikimedia.org/a.720p.vp9.webm",
         "start_s": 324,
@@ -36,6 +37,15 @@ def test_catalog_has_four_clips_from_distinct_matches() -> None:
     clips = load_catalog(CATALOG)
     assert [clip.slug for clip in clips] == ["dob", "ilirija", "bravo", "beltinci"]
     assert len({clip.source_url for clip in clips}) == 4
+
+
+def test_catalog_has_the_approved_short_names() -> None:
+    assert [clip.match for clip in load_catalog(CATALOG)] == [
+        "Nafta 1903 v Roltek Dob",
+        "Nafta 1903 v Ilirija 1911",
+        "Bravo v Nafta 1903",
+        "Nafta 1903 v Beltinci",
+    ]
 
 
 def test_catalog_has_the_approved_segments() -> None:
@@ -92,7 +102,7 @@ def test_urls_must_be_https(field: str, url: str) -> None:
         DemoClip.model_validate(_entry(**{field: url}))
 
 
-@pytest.mark.parametrize("field", ["title", "attribution"])
+@pytest.mark.parametrize("field", ["title", "match", "attribution"])
 @pytest.mark.parametrize("text", ["", "   "])
 def test_blank_text_is_rejected(field: str, text: str) -> None:
     with pytest.raises(ValidationError, match=field):

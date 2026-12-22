@@ -10,11 +10,14 @@ class ManifestClip(BaseModel):
 
     slug: str
     title: str
+    match: str
     source_url: str
     attribution: str
+    license: str  # SPDX identifier
     license_url: str
     video: str  # POSIX path relative to the manifest
     stats: str  # POSIX path relative to the manifest
+    poster: str  # POSIX path relative to the manifest
     processing_seconds: float
 
 

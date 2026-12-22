@@ -1,7 +1,7 @@
 """Render the public demo: cut each catalogue clip from its source, analyse it, index the results.
 
-Everything is written under the output directory: `clips/<slug>/` with what `analyze` writes,
-`demo.gif` from the first clip and, last, `manifest.json`.
+Everything is written under the output directory: `clips/<slug>/` with what `analyze` writes and a
+`poster.jpg`, `demo.gif` from the first clip and, last, `manifest.json`.
 """
 
 from __future__ import annotations
@@ -11,18 +11,22 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
+
+import cv2
 
 from futbol_eye.config import Settings
 from futbol_eye.demo.catalog import DemoClip
 from futbol_eye.demo.manifest import Manifest, ManifestClip
 from futbol_eye.io.frame_rate import check_constant_frame_rate
-from futbol_eye.io.video import InvalidVideoError, probe
+from futbol_eye.io.video import InvalidVideoError, iter_frames, probe
 from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip
 
 MANIFEST_NAME = "manifest.json"
 GIF_NAME = "demo.gif"
 CLIPS_DIR = "clips"
+POSTER_NAME = "poster.jpg"
 SOURCE_SUFFIX = ".webm"
 # The segments the owner approved were cut at this size and quality.
 CUT_HEIGHT = 720
@@ -30,6 +34,8 @@ CUT_PRESET = "veryfast"
 CUT_CRF = 18
 # How much shorter than asked a cut may be: a few frames are lost to seeking and rounding.
 CUT_TOLERANCE_S = 0.2
+POSTER_WIDTH = 640
+POSTER_JPEG_QUALITY = 85
 GIF_WIDTH = 480
 GIF_SECONDS = 8
 GIF_FPS = 10
@@ -111,15 +117,31 @@ def _make_gif(ffmpeg: str, video: Path, out: Path) -> None:
     )  # fmt: skip
 
 
+def _write_poster(video: Path) -> None:
+    """Save the middle frame of `video` as a JPEG next to it."""
+    info = probe(video)
+    frame = next(islice(iter_frames(video, info.height), info.n_frames // 2, None), None)
+    if frame is None:
+        raise InvalidVideoError(f"cannot read the middle frame of {video}")
+    size = (POSTER_WIDTH, round(info.height * POSTER_WIDTH / info.width))
+    poster = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    out = video.with_name(POSTER_NAME)
+    if not cv2.imwrite(str(out), poster, [cv2.IMWRITE_JPEG_QUALITY, POSTER_JPEG_QUALITY]):
+        raise DemoRenderError(f"cannot write {out}")
+
+
 def _manifest_clip(clip: DemoClip, result: ClipResult, out: Path) -> ManifestClip:
     return ManifestClip(
         slug=clip.slug,
         title=clip.title,
+        match=clip.match,
         source_url=clip.source_url,
         attribution=clip.attribution,
+        license=clip.license,
         license_url=clip.license_url,
         video=result.annotated.relative_to(out).as_posix(),
         stats=result.stats.relative_to(out).as_posix(),
+        poster=result.annotated.with_name(POSTER_NAME).relative_to(out).as_posix(),
         processing_seconds=result.processing_seconds,
     )
 
@@ -139,8 +161,8 @@ def render_demo(  # noqa: PLR0913, PLR0917 - the command's inputs and its two ca
     touched before that. `on_clip` receives each clip's slug and processing time.
 
     The components are built once: `analyze_clip` gets a new tracker for each clip, and the
-    reducer is fitted anew. A manifest left in `out` by an earlier run is removed before the
-    first analysis, so there is one only when every clip succeeded.
+    reducer is fitted anew. A manifest and a GIF left in `out` by an earlier run are removed
+    before the first analysis, so there is a manifest only when everything succeeded.
     """
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
@@ -157,19 +179,21 @@ def render_demo(  # noqa: PLR0913, PLR0917 - the command's inputs and its two ca
         components = build()
         out.mkdir(parents=True, exist_ok=True)
         manifest_path = out / MANIFEST_NAME
-        manifest_path.unlink(missing_ok=True)
+        gif = out / GIF_NAME
+        for stale in (manifest_path, gif):
+            stale.unlink(missing_ok=True)
         results: list[ClipResult] = []
         for clip in clips:
             try:
                 result = analyze_clip(
                     cuts[clip.slug], out / CLIPS_DIR / clip.slug, components, settings.pipeline
                 )
+                _write_poster(result.annotated)
             except InvalidVideoError as exc:
                 raise DemoRenderError(f"clip {clip.slug}: {exc}") from exc
             results.append(result)
             on_clip(clip.slug, result.processing_seconds)
 
-    gif = out / GIF_NAME
     _make_gif(ffmpeg, results[0].annotated, gif)
     manifest = Manifest(
         clips=[

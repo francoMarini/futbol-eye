@@ -29,6 +29,7 @@ class DemoClip(BaseModel):
         description="Identifier of the clip, also its output directory name.",
     )
     title: Text = Field(description="Title of the source video.")
+    match: Text = Field(description='Short name of the match, such as "Nafta 1903 v Roltek Dob".')
     source_url: HttpsUrl = Field(description="Page of the source video.")
     download_url: HttpsUrl = Field(description="Video file the segment is cut from.")
     start_s: float = Field(
