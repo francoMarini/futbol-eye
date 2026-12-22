@@ -303,9 +303,9 @@ In the other 23 stills the marker is on a shoe or another object (8), away from 
 some of them with the ball hidden by a player) or not drawn (1).
 
 Six clips were tried and four are shown. The ball path was tuned on `dob`, `ilirija` and `bilje`. An
-earlier check of the prototype on the three other clips gave a better figure, 25 of 32, with `sampion`
-the weakest at 6 of 11 ([ADR 0006](docs/adr/0006-detection-tracking-split.md)). Both checks are small
-samples and not a measured accuracy.
+earlier check of the prototype on the three other clips gave 25 of 32, with `sampion` the weakest at 6 of
+11 ([ADR 0006](docs/adr/0006-detection-tracking-split.md)). It counted only stills where the ball can be
+seen, so the two figures cannot be compared directly. Both are small samples and not a measured accuracy.
 
 ### The pitch model is off by default
 
