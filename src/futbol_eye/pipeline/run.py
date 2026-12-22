@@ -18,7 +18,7 @@ from futbol_eye.config import PipelineConfig
 from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.domain.types import HomographyStatus
 from futbol_eye.io.video import probe
-from futbol_eye.pipeline.analysis import build_series, fit_teams, post_process, track_roles
+from futbol_eye.pipeline.analysis import build_series, fit_teams, post_process
 from futbol_eye.pipeline.outputs import radar_doc, render_video, stats_doc, write_heatmap
 from futbol_eye.pipeline.scan import scan_clip
 from futbol_eye.pipeline.types import ClipResult, PipelineComponents, pitch_model
@@ -86,14 +86,12 @@ def analyze_clip(
     report(_PASS1_END)
     n = len(scan.records)
 
-    roles = track_roles(scan)
     series = build_series(scan)
-    teams, kits = fit_teams(
-        video, scan, roles, series, components, cfg, report.span(_PASS1_END, _TEAMS_END)
-    )
+    fit = fit_teams(video, scan, series, components, cfg, fps, report.span(_PASS1_END, _TEAMS_END))
     report(_TEAMS_END)
 
-    analysis = post_process(scan, roles, teams, team_colors(kits, cfg.render), series, fps, cfg)
+    colors = team_colors(fit.kits, cfg.render)
+    analysis = post_process(scan, fit.roles, fit.teams, colors, series, fps, cfg)
     report(_POST_END)
 
     annotated = out_dir / ArtifactName.ANNOTATED.value

@@ -268,7 +268,19 @@ values below are initial defaults.
   - It then predicts per crop, and a **majority vote per track** gives each track a team.
 - **Goalkeepers:** assigned to the team whose players' pitch centroid is nearest. This falls
   back to image-space centroids when the homography is unavailable.
-- **Referees:** excluded by class.
+- **Roles:** a track takes the majority of the detector's per-frame roles. Referee tracks are not
+  clustered and have no team.
+- **Recovered referees:** the detector reads some referees mostly as players. After team fitting, a
+  player track becomes a referee when both hold:
+  - its most voted kit colour is neither team's and covers at least half of its crops;
+  - at least 5% of its frames were read as referee, or a majority-referee track seen for at least
+    1 s has the same most voted kit colour.
+  - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
+    between kit colours counts as no colour. Goalkeeper tracks never change.
+  - A recovered referee is a referee in every output. The clusters, the kit vote and the
+    goalkeepers' teams are decided before, so the other tracks keep their team.
+  - This is a heuristic tuned on six clips. Known failure: a goalkeeper read as a player, in the
+    referee's colour, becomes a referee.
 - **Kit colour:** each team gets a named kit colour (black, white, red, orange, yellow, green,
   blue or purple).
   - Every torso crop of an outfield player votes with the median colour of its centre, mapped to

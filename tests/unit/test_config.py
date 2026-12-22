@@ -44,6 +44,9 @@ def test_defaults_match_spec() -> None:
     assert p.teams.kit_black_max_value == 60
     assert p.teams.kit_grey_max_saturation == 45
     assert p.teams.kit_white_min_value == 110
+    assert p.teams.referee_kit_min_share == 0.5
+    assert p.teams.referee_min_vote_share == 0.05
+    assert p.teams.referee_min_seen_s == 1.0
     assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30

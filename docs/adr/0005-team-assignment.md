@@ -33,6 +33,13 @@ involve them: the team clusterer is unsupervised and trains on nothing.
   team of the nearest team centroid, computed from that team's outfield players. All positions
   passed in must share one coordinate space. Ties go to the lowest team id, and with no placed
   players the goalkeeper stays unassigned.
+- A track's role is the majority of the detector's per-frame roles. The detector reads some
+  referees mostly as players, so after team fitting a player track becomes a referee when its
+  most voted kit colour is neither team's, in at least `referee_kit_min_share` of its crops, and
+  either at least `referee_min_vote_share` of its frames were read as referee, or a
+  majority-referee track seen for `referee_min_seen_s` has the same kit colour. Neither sign is
+  enough alone: goalkeepers and shaded players also have odd kit colours, and players are at
+  times read as referees. Nothing changes unless both kit colours are known and differ.
 
 ## Consequences
 
@@ -40,3 +47,9 @@ The core is deterministic and testable without model weights. UMAP's output can 
 PCA's on real footage, so the real quality is judged on the integration clips, not in unit
 tests. Because labels carry no meaning, the renderer draws each team in a colour
 close to its shirts, taken from the same torso crops, and never names a side.
+
+Recovering referees is a heuristic tuned on six clips, not a trained classifier. Its known failure is
+a goalkeeper read as a player, in the referee's colour: it becomes a referee. People and objects
+off the pitch in an odd colour (a corner flag, for example) can become referees too, and a track that
+passes from the referee to a player keeps one role throughout. The crops of referee tracks are read
+in the same pass over the clip as the players' and are never clustered.

@@ -325,6 +325,73 @@ def test_role_flicker_keeps_majority_role_and_team(
     assert calls[flip].roles[6] is Role.REFEREE
 
 
+def _with_referee_votes(people: Sequence[Person], track_id: int, every: int) -> FakeTracker:
+    """A tracker that reads `track_id` as a referee in one frame out of `every`."""
+    base = _tracks_script(people)
+
+    def script(i: int) -> Tracks:
+        tracks = base(i)
+        if i % every:
+            return tracks
+        ids = tracks.track_ids.tolist()
+        roles = (
+            Role.REFEREE if t == track_id else r for t, r in zip(ids, tracks.roles, strict=True)
+        )
+        return replace(tracks, roles=tuple(roles))
+
+    return FakeTracker(script)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_recovered_referee_is_a_referee_in_every_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The referee is read as a player in 4 frames of 5, and the ball stays at his feet.
+    people = [replace(p, role=Role.PLAYER) if p.track_id == 6 else p for p in PEOPLE]
+
+    def ball(i: int) -> tuple[float, float]:
+        return 75.0 + i, 53.0
+
+    clip = _write_clip(tmp_path / "referee.avi", people=people, ball=ball)
+    plain = _run(tmp_path, _components(people=people, ball=ball), clip=clip)
+    before = {t.track_id: t.team for t in _stats(plain).tracks}
+    assert before[6] is not None  # without a referee frame the odd shirt is not enough
+    assert _stats(plain).possession == {before[6]: 1.0}
+
+    calls = _spy_draw_frame(monkeypatch)
+    tracker = _with_referee_votes(people, 6, every=5)
+    result = _run(tmp_path, _components(people=people, ball=ball, tracker=tracker), clip=clip)
+
+    stats = _stats(result)
+    after = {t.track_id: t.team for t in stats.tracks}
+    assert after == {tid: team for tid, team in before.items() if tid != 6}
+    assert stats.possession == {}
+    assert stats.team_colors == _stats(plain).team_colors
+    for frame in _radar(result).frames:
+        person = {p.id: p for p in frame.players}[6]
+        assert (person.role, person.team) == (Role.REFEREE, None)
+    assert len(calls) == N_FRAMES
+    assert all(c.roles[6] is Role.REFEREE and c.owner_id is None for c in calls)
+    assert all(6 not in c.speeds for c in calls)
+    # The fake ffmpeg stores raw frames: the left edge of the box is in the referee colour.
+    raw = np.fromfile(result.annotated, dtype=np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
+    assert (raw[0, 45, 70] == RenderConfig().referee_color_bgr).all()
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_player_in_the_kit_of_a_majority_referee_is_a_referee(tmp_path: Path) -> None:
+    second = Person(7, Role.PLAYER, BLACK, 60, 5)
+    people = (*PEOPLE, second)
+    clip = _write_clip(tmp_path / "two.avi", people=people)
+    components = _components(people=people)
+    result = _run(tmp_path, components, clip=clip)
+
+    assert {t.track_id for t in _stats(result).tracks} == {1, 2, 3, 4, 5}
+    # Only the crops of the five player tracks are clustered, not those of the referee.
+    assert isinstance(components.embedder, FakeEmbedder)
+    assert components.embedder.batches == [5 * PipelineConfig().teams.crops_per_track]
+
+
 def _hex(*colors: BgrColor) -> tuple[str, ...]:
     return tuple(bgr_to_hex(c) for c in colors)
 

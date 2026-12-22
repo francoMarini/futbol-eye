@@ -35,7 +35,7 @@ from futbol_eye.render.schemas import (
 
 
 def _with_track_roles(tracks: Tracks, roles: Mapping[int, Role]) -> Tracks:
-    """`tracks` with each box's role replaced by its track's majority role (no flicker)."""
+    """`tracks` with each box's role replaced by its track's role (no flicker)."""
     return replace(tracks, roles=tuple(roles[int(tid)] for tid in tracks.track_ids))
 
 
@@ -50,7 +50,7 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
 ) -> None:
     """Re-read the clip, draw every frame and encode it to H.264 at `path`.
 
-    Boxes are coloured by the track's majority role, so a one-frame role flip never
+    Boxes are coloured by the track's role, so a one-frame role flip never
     changes a player's colour.
     """
     n = len(scan.records)
@@ -103,7 +103,7 @@ def _hex_colors(colors: TeamColors) -> tuple[str, str]:
 
 
 def radar_doc(scan: Scan, analysis: Analysis, pitch: PitchModel, fps: float) -> RadarDoc:
-    """The radar document; each player carries its track's majority role and team."""
+    """The radar document; each player carries its track's role and team."""
     frames: list[RadarFrame] = []
     for i, rec in enumerate(scan.records):
         roles = [analysis.roles[int(tid)] for tid in rec.tracks.track_ids]

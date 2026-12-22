@@ -106,6 +106,31 @@ class TeamsConfig(_Frozen):
         default=110,
         description="HSV value above which a shirt without a hue is white, not black (0-255).",
     )
+    referee_kit_min_share: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description=(
+            "Smallest share of a player track's crops in one colour that is neither team's kit "
+            "for the track to be taken for a referee. Tuned on six broadcast clips."
+        ),
+    )
+    referee_min_vote_share: float = Field(
+        default=0.05,
+        gt=0,
+        le=1,
+        description=(
+            "Share of frames read as referee from which a player track in an odd kit is a "
+            "referee. On six broadcast clips goalkeepers and players in odd kits stay below it."
+        ),
+    )
+    referee_min_seen_s: PositiveFloat = Field(
+        default=1.0,
+        description=(
+            "Shortest referee track whose kit colour makes a referee of a player track in the "
+            "same odd colour, s. Tuned on six broadcast clips: it leaves out brief misreadings."
+        ),
+    )
     umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
     embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
 

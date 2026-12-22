@@ -26,6 +26,7 @@ from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
 from futbol_eye.teams.goalkeepers import assign_goalkeepers
 from futbol_eye.teams.kit_color import team_kit_colors
+from futbol_eye.teams.roles import find_referees, seen_long_enough, track_roles
 
 _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 
@@ -34,6 +35,7 @@ _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 class Analysis:
     """Per-clip results needed by pass 2 and the output documents.
 
+    `roles` and `teams` are those of `TeamFit`.
     `team_colors` are the BGR colours teams 0 and 1 are drawn in.
     `speeds[i]` maps track id to the shown speed (km/h) in frame i; hidden speeds are absent.
     `possession[i]` is the team in possession in frame i, None before anyone had the ball.
@@ -52,13 +54,13 @@ class Analysis:
     stats: ClipStats
 
 
-def track_roles(scan: Scan) -> dict[int, Role]:
-    """The most frequent role of each track (ties go to the role seen first)."""
-    counts: dict[int, Counter[Role]] = {}
+def role_votes(scan: Scan) -> dict[int, Counter[Role]]:
+    """How many frames each track was read as each role in."""
+    votes: dict[int, Counter[Role]] = {}
     for rec in scan.records:
         for tid, role in zip(rec.tracks.track_ids, rec.tracks.roles, strict=True):
-            counts.setdefault(int(tid), Counter())[role] += 1
-    return {tid: c.most_common(1)[0][0] for tid, c in counts.items()}
+            votes.setdefault(int(tid), Counter())[role] += 1
+    return votes
 
 
 def build_series(scan: Scan) -> dict[int, TrackSeries]:
@@ -139,16 +141,28 @@ def _mean_positions(
     return out
 
 
+@dataclass(frozen=True)
+class TeamFit:
+    """Role of every track, team of every player and goalkeeper track, kit colour of each team."""
+
+    roles: dict[int, Role]
+    teams: dict[int, int]
+    kits: dict[int, KitColor]
+
+
 def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     video: Path,
     scan: Scan,
-    roles: Mapping[int, Role],
     series: Mapping[int, TrackSeries],
     components: PipelineComponents,
     cfg: PipelineConfig,
+    fps: float,
     on_progress: Callable[[float], None],
-) -> tuple[dict[int, int], dict[int, KitColor]]:
-    """Team of every player and goalkeeper track, and the kit colour of each team.
+) -> TeamFit:
+    """Decide the role and the team of every track.
+
+    The role is the track's majority role, except for players that `find_referees` recovers as
+    referees. That happens last, so it changes neither the clusters nor the goalkeepers' teams.
 
     Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
     players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
@@ -156,9 +170,18 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     crops), goalkeepers get team 0, like every track of a degenerate clustering.
     Kit colours come from the players' crops alone; a team without a usable crop has none.
     """
+    votes = role_votes(scan)
+    roles = track_roles(votes)
     players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
-    sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
-    crops = _collect_crops(video, scan, sample, cfg, on_progress)
+    # Only find_referees needs the referees' crops, and only when there are players to check.
+    referees = {
+        tid: series[tid].frames.tolist()
+        for tid, r in roles.items()
+        if players and r is Role.REFEREE and seen_long_enough(votes[tid], fps, cfg.teams)
+    }
+    sample = sample_crops_per_track(players | referees, cfg.teams.crops_per_track, cfg.teams.seed)
+    all_crops = _collect_crops(video, scan, sample, cfg, on_progress)
+    crops = {tid: all_crops[tid] for tid in players}
     clusterer = TeamClusterer(
         components.embedder,
         components.reducer,
@@ -180,7 +203,12 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
             gk_m = _mean_positions(scan, series, keepers, pitch=False)
             pl_m = _mean_positions(scan, series, teamed, pitch=False)
         teams.update(assign_goalkeepers(gk_m, pl_m, teams))
-    return teams, kits
+    recovered = find_referees(votes, all_crops, kits, fps, cfg.teams)
+    return TeamFit(
+        roles=roles | dict.fromkeys(recovered, Role.REFEREE),
+        teams={tid: team for tid, team in teams.items() if tid not in recovered},
+        kits=kits,
+    )
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:

@@ -35,6 +35,15 @@ pipeline:
     kit_grey_max_saturation: 45
     # HSV value above which a shirt without a hue is white, not black (0-255).
     kit_white_min_value: 110
+    # Smallest share of a player track's crops in one colour that is neither team's kit for the
+    # track to be taken for a referee. Tuned on six broadcast clips.
+    referee_kit_min_share: 0.5
+    # Share of frames read as referee from which a player track in an odd kit is a referee.
+    # On six broadcast clips goalkeepers and players in odd kits stay below it.
+    referee_min_vote_share: 0.05
+    # Shortest referee track whose kit colour makes a referee of a player track in the same odd
+    # colour, s. Tuned on six broadcast clips: it leaves out brief misreadings.
+    referee_min_seen_s: 1.0
     # UMAP output dimensions.
     umap_n_components: 3
     # Crops per embedding batch.

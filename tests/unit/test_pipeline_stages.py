@@ -10,7 +10,7 @@ import pytest
 from futbol_eye.ball.path import BallCandidates
 from futbol_eye.config import PipelineConfig
 from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, Tracks
-from futbol_eye.pipeline.analysis import build_series, recover_ball, track_roles
+from futbol_eye.pipeline.analysis import build_series, recover_ball, role_votes
 from futbol_eye.pipeline.scan import FrameRecord, Scan, _ShotIds, project_on_ground
 from futbol_eye.pitch.tracker import FrameHomography
 
@@ -78,17 +78,20 @@ def test_series_reliable_only_on_reliable_frames_and_carry_cuts() -> None:
     np.testing.assert_array_equal(scan.breaks, [False, False, False, True, False])
 
 
-def test_track_role_is_the_majority_role() -> None:
-    box = [[40.0, 40.0, 50.0, 60.0]]
+def test_role_votes_count_the_frames_of_each_track() -> None:
+    box = [40.0, 40.0, 50.0, 60.0]
     scan = Scan(
         records=(
-            _record(HomographyStatus.LOST, box, [3], roles=(Role.GOALKEEPER,)),
-            _record(HomographyStatus.LOST, box, [3], roles=(Role.PLAYER,)),
-            _record(HomographyStatus.LOST, box, [3], roles=(Role.GOALKEEPER,)),
+            _record(HomographyStatus.LOST, [box], [3], roles=(Role.GOALKEEPER,)),
+            _record(HomographyStatus.LOST, [box] * 2, [3, 4], roles=(Role.PLAYER, Role.REFEREE)),
+            _record(HomographyStatus.LOST, [box], [3], roles=(Role.GOALKEEPER,)),
         ),
         frame_size=SIZE,
     )
-    assert track_roles(scan) == {3: Role.GOALKEEPER}
+    assert role_votes(scan) == {
+        3: {Role.GOALKEEPER: 2, Role.PLAYER: 1},
+        4: {Role.REFEREE: 1},
+    }
 
 
 def test_shot_ids_keep_first_shot_and_never_reuse_ids() -> None:
