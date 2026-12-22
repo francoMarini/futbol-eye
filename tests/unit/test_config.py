@@ -22,7 +22,6 @@ def test_defaults_match_spec() -> None:
     assert p.detection.imgsz == 1280
     assert p.pitch.keypoint_imgsz == 640
     assert p.processing_height == 720
-    assert p.demo_min_reliable_share == 0.60
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.keypoint_box_conf == 0.25
     assert p.pitch.min_points == 4
@@ -66,6 +65,10 @@ def test_defaults_are_the_published_revisions(model: str, repo: str, revision: s
     assert getattr(models, f"{model}_repo") == repo
     assert pinned == revision
     assert re.fullmatch(r"[0-9a-f]{40}", pinned)
+
+
+def test_pitch_model_is_off_by_default() -> None:
+    assert Settings().models.pitch_enabled is False
 
 
 def test_env_override_nested(monkeypatch: pytest.MonkeyPatch) -> None:

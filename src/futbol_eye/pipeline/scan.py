@@ -1,4 +1,4 @@
-"""Pass 1: per frame, detect, track, fit the homography and check for scene cuts.
+"""Pass 1: per frame, detect, track and check for cuts; fit the homography if the pitch model is on.
 
 Only small per-frame arrays are kept (boxes, ids, pitch positions, the 3x3 homography and the
 camera polygon), never a decoded frame beyond the previous one needed for the cut check.
@@ -20,7 +20,7 @@ from futbol_eye.io.video import InvalidVideoError, iter_frames
 from futbol_eye.pipeline.types import PipelineComponents
 from futbol_eye.pitch.homography import fit_homography, project
 from futbol_eye.pitch.scene_cut import is_scene_cut
-from futbol_eye.pitch.tracker import FrameHomography, HomographyTracker
+from futbol_eye.pitch.tracker import LOST_HOMOGRAPHY, FrameHomography, HomographyTracker
 
 _PEOPLE = (Role.PLAYER, Role.GOALKEEPER, Role.REFEREE)
 _W_ROW = 2  # row of the homography that gives the projective depth w
@@ -32,6 +32,7 @@ class FrameRecord:
 
     `tracks` carries clip-unique ids. `foot_pitch` (N, 2) is the pitch position of each box's
     bottom-centre, NaN where there is no homography or the point is not on the visible ground.
+    Without a pitch model `homography` is LOST in every frame.
     `scene_cut` is True when a cut lies between the previous frame and this one.
     """
 
@@ -117,7 +118,11 @@ def scan_clip(
     fps: float,
     on_frame: Callable[[int], None],
 ) -> Scan:
-    """Run pass 1 over every frame; `on_frame(i)` is called after frame i."""
+    """Run pass 1 over every frame; `on_frame(i)` is called after frame i.
+
+    Scene cuts are looked for with or without a pitch model: they also reset the tracker and
+    split the track ids, the ball trajectory and the ball trail.
+    """
     tracker = components.tracker_factory(fps)
     ids = _ShotIds()
     margin = cfg.pitch.horizon_margin_rel
@@ -136,9 +141,11 @@ def scan_clip(
         dets = components.detector.detect(frame)
         tracks = tracker.update(dets).of_roles(*_PEOPLE)
         tracks = replace(tracks, track_ids=ids(tracks.track_ids))
-        kp_xy, kp_conf = components.keypoints.detect(frame)
-        fit = fit_homography(kp_xy, kp_conf, components.pitch, cfg.pitch)
-        fh = homography.update(i / fps, fit, scene_cut=cut)
+        fh = LOST_HOMOGRAPHY
+        if components.keypoints is not None:
+            kp_xy, kp_conf = components.keypoints.detect(frame)
+            fit = fit_homography(kp_xy, kp_conf, components.pitch, cfg.pitch)
+            fh = homography.update(i / fps, fit, scene_cut=cut)
         ball = select_ball(dets)
         ball_image = np.full(XY_DIMS, np.nan) if ball is None else ball
         records.append(

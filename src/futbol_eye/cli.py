@@ -218,6 +218,9 @@ def analyze(
 ) -> None:
     """Analyse a clip and print the paths of the generated artifacts.
 
+    The radar and the heatmap are written only when the pitch model is enabled
+    (FUTBOL_EYE_MODELS__PITCH_ENABLED).
+
     The input checks (video readable, constant frame rate, `--out` usable) run before any model is
     downloaded.
     """
@@ -253,9 +256,11 @@ def analyze(
     except InvalidVideoError as exc:
         _fail(str(exc))
     for path in (result.annotated, result.radar, result.stats, result.heatmap):
-        typer.echo(str(path))
+        if path is not None:
+            typer.echo(str(path))
     typer.echo(f"processing time: {result.processing_seconds:.1f} s")
-    typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
+    if result.reliable_homography_share is not None:
+        typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
 
 
 def _service_settings() -> Settings:

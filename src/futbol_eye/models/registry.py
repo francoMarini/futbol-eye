@@ -22,7 +22,7 @@ class Downloader(Protocol):
 
 @dataclass(frozen=True)
 class ResolvedModels:
-    """Local paths of the weights to load. `pitch` is None in degraded mode."""
+    """Local paths of the weights to load. `pitch` is None when the pitch model is off."""
 
     detector: Path
     pitch: Path | None
@@ -37,14 +37,29 @@ def _check_sha(revision: str, what: str) -> str:
     return revision
 
 
+def _pitch_revision(cfg: ModelsConfig) -> str:
+    if cfg.pitch_revision is None:
+        raise ValueError(
+            "the pitch model needs a pinned revision: set FUTBOL_EYE_MODELS__PITCH_REVISION to a "
+            "40-character commit SHA, or turn it off with FUTBOL_EYE_MODELS__PITCH_ENABLED=false"
+        )
+    return _check_sha(cfg.pitch_revision, "pitch")
+
+
 def resolve_models(cfg: ModelsConfig, download: Downloader) -> ResolvedModels:
     """Return local weight paths, downloading Hub files at their pinned revisions.
 
     With the `coco` source the detector is the COCO-pretrained file (Ultralytics fetches it by
-    name) and there is no pitch model. With the `hub` source an unset pitch revision gives
-    `pitch=None` (degraded mode), while an unset detector revision is an error.
+    name) and there is no pitch model, so `pitch_enabled` is an error. With the `hub` source the
+    pitch model is fetched only when `pitch_enabled`; an unset revision of a model in use is an
+    error. Every check runs before the first download.
     """
     if cfg.detector_source == "coco":
+        if cfg.pitch_enabled:
+            raise ValueError(
+                "FUTBOL_EYE_MODELS__PITCH_ENABLED cannot be true with the coco detector source, "
+                "which has no pitch model: use the hub source or turn the pitch model off"
+            )
         return ResolvedModels(
             detector=cfg.cache_dir / cfg.coco_detector_file,
             pitch=None,
@@ -57,7 +72,7 @@ def resolve_models(cfg: ModelsConfig, download: Downloader) -> ResolvedModels:
             "or use the coco source"
         )
     detector_rev = _check_sha(cfg.detector_revision, "detector")
-    pitch_rev = None if cfg.pitch_revision is None else _check_sha(cfg.pitch_revision, "pitch")
+    pitch_rev = _pitch_revision(cfg) if cfg.pitch_enabled else None
     detector = download(cfg.detector_repo, cfg.detector_file, detector_rev, cfg.cache_dir)
     pitch = (
         None

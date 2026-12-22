@@ -13,7 +13,7 @@ ${datasets}
 ${summary}
 
 Part of [FutbolEye](${project_url}), which turns short broadcast
-football clips into an annotated video, a radar and a summary.
+football clips into an annotated video, a summary and, with its experimental pitch model, a radar.
 
 ## Training
 

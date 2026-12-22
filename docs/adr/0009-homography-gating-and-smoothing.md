@@ -52,4 +52,5 @@ unrelated views.
 
 Downstream code sees `RELIABLE`, `HELD` or `LOST` and never a raw jittery or invalid matrix.
 The hold is counted in frames, so it is deterministic. A held frame's polygon is the last
-smoothed one, not extrapolated.
+smoothed one, not extrapolated. The pitch evaluation figures depend on this gate, so those computed
+before it required redundant and mostly agreeing keypoints are not comparable with new ones.

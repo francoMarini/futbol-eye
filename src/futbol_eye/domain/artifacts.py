@@ -9,7 +9,11 @@ from enum import StrEnum
 
 
 class ArtifactName(StrEnum):
-    """File names of the pipeline outputs inside a job directory."""
+    """File names of the pipeline outputs inside a job directory.
+
+    `RADAR` and `HEATMAP` are written only when the pitch model is on, so a finished job may
+    lack them.
+    """
 
     ANNOTATED = "annotated.mp4"
     RADAR = "radar.json"

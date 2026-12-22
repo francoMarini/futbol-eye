@@ -1,7 +1,7 @@
 [project]
 name = "futbol-eye"
 version = "0.1.0"
-description = "Turns short broadcast football clips into an annotated video, a radar and a summary."
+description = "Turns short broadcast football clips into an annotated video and a summary."
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

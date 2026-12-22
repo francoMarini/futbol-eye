@@ -102,5 +102,3 @@ pipeline:
     possession_bar_height_fraction: 0.04
   # Frame height used for processing, px.
   processing_height: 720
-  # Share of frames with reliable homography needed for demo.
-  demo_min_reliable_share: 0.6

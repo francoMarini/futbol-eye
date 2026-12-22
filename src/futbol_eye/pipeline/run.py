@@ -64,7 +64,10 @@ def analyze_clip(
     cfg: PipelineConfig,
     progress: Callable[[float], None] = lambda _: None,
 ) -> ClipResult:
-    """Analyse one clip and write `annotated.mp4`, `radar.json`, `stats.json`, `heatmap.png`.
+    """Analyse one clip and write `annotated.mp4` and `stats.json`.
+
+    With a pitch model (`components.keypoints`) it also writes `radar.json` and `heatmap.png`,
+    even when no frame gets a homography.
 
     `out_dir` is created if missing. On failure the artifacts written so far are left in
     `out_dir`; removing them is the caller's job.
@@ -95,13 +98,17 @@ def analyze_clip(
     pass2 = report.span(_POST_END, _DONE)
     render_video(video, annotated, scan, analysis, cfg, fps, lambda i: pass2((i + 1) / n))
 
-    radar = out_dir / ArtifactName.RADAR.value
-    radar.write_text(radar_doc(scan, analysis, components.pitch, fps).model_dump_json())
-    heatmap = out_dir / ArtifactName.HEATMAP.value
-    write_heatmap(heatmap, analysis, components.pitch, cfg)
+    radar: Path | None = None
+    heatmap: Path | None = None
+    share: float | None = None
+    if components.keypoints is not None:
+        radar = out_dir / ArtifactName.RADAR.value
+        radar.write_text(radar_doc(scan, analysis, components.pitch, fps).model_dump_json())
+        heatmap = out_dir / ArtifactName.HEATMAP.value
+        write_heatmap(heatmap, analysis, components.pitch, cfg)
+        reliable = sum(r.homography.status is HomographyStatus.RELIABLE for r in scan.records)
+        share = reliable / n
 
-    reliable = sum(r.homography.status is HomographyStatus.RELIABLE for r in scan.records)
-    share = reliable / n
     clip = ClipInfo(duration_s=n / fps, fps=fps, width=info.width, height=info.height)
     seconds = time.perf_counter() - start
     stats = out_dir / ArtifactName.STATS.value
@@ -113,7 +120,7 @@ def analyze_clip(
         "clip_analyzed",
         frames=n,
         tracks=len(series),
-        reliable_homography_share=share,
+        **({} if share is None else {"reliable_homography_share": share}),
         seconds=round(seconds, 3),
         ball_frames=int(np.isfinite(analysis.ball.image_xy).all(axis=1).sum()),
     )

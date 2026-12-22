@@ -265,12 +265,6 @@ class PipelineConfig(_Frozen):
         default=720,
         description="Frame height used for processing, px.",
     )
-    demo_min_reliable_share: float = Field(
-        default=0.60,
-        ge=0,
-        le=1,
-        description="Share of frames with reliable homography needed for demo.",
-    )
 
     @model_validator(mode="after")
     def _detector_feeds_low_band(self) -> Self:
@@ -297,13 +291,20 @@ class ModelsConfig(_Frozen):
         default="best.pt",
         description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
+    pitch_enabled: bool = Field(
+        default=False,
+        description=(
+            "Run the pitch keypoint model (experimental, ADR 0012). Without it there is no "
+            "radar, heatmap, speed or distance. Needs the hub detector source."
+        ),
+    )
     pitch_repo: str = Field(
         default="FrankImLate/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
     pitch_revision: str | None = Field(
         default="1ab9640e618770538f27174b41344b211bb2ee50",
-        description="Pinned pitch model commit SHA.",
+        description="Pinned pitch model commit SHA; used only when pitch_enabled.",
     )
     pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(

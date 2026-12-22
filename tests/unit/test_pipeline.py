@@ -14,12 +14,21 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import structlog
 from tests.unit.fakes import FakeDetector, FakeEmbedder, FakeKeypointDetector, FakeTracker
 
 from futbol_eye.config import PipelineConfig, PitchConfig
+from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.domain.types import Detections, FloatArray, HomographyStatus, Role, Tracks
-from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip, outputs, pitch_model
-from futbol_eye.pitch.protocols import KeypointDetector, NullKeypointDetector
+from futbol_eye.pipeline import (
+    ClipResult,
+    PipelineComponents,
+    analyze_clip,
+    outputs,
+    pitch_model,
+    scan,
+)
+from futbol_eye.pitch.protocols import KeypointDetector
 from futbol_eye.render.schemas import RadarDoc, StatsDoc
 from futbol_eye.teams.pca_reducer import PcaReducer
 
@@ -205,6 +214,7 @@ def _spy_draw_frame(monkeypatch: pytest.MonkeyPatch) -> list[_DrawCall]:
 
 
 def _radar(result: ClipResult) -> RadarDoc:
+    assert result.radar is not None
     return RadarDoc.model_validate_json(result.radar.read_text())
 
 
@@ -213,10 +223,11 @@ def _stats(result: ClipResult) -> StatsDoc:
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
-def test_outputs_written_and_valid(tmp_path: Path) -> None:
+def test_analysis_with_pitch_writes_all_artifacts(tmp_path: Path) -> None:
     result = _run(tmp_path, _components())
 
     for path in (result.annotated, result.radar, result.stats, result.heatmap):
+        assert path is not None
         assert path.is_file()
         assert path.parent == tmp_path / "out"
     # The fake ffmpeg keeps the raw frames: one full BGR frame per input frame.
@@ -304,9 +315,60 @@ def test_lone_goalkeeper_gets_team_zero(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")
-def test_degraded_mode_without_keypoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_analysis_without_pitch_writes_no_radar_or_heatmap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_fit(*_: object) -> None:
+        raise AssertionError("no homography work without the pitch model")
+
+    monkeypatch.setattr(scan, "fit_homography", no_fit)
+    with structlog.testing.capture_logs() as logs:
+        result = _run(tmp_path, replace(_components(), keypoints=None))
+
+    assert result.radar is None
+    assert result.heatmap is None
+    assert result.reliable_homography_share is None
+    assert {p.name for p in (tmp_path / "out").iterdir()} == {"annotated.mp4", "stats.json"}
+    stats = _stats(result)
+    teams = {t.track_id: t.team for t in stats.tracks}
+    assert teams[1] == teams[2] == teams[5] != teams[3] == teams[4]
+    assert all(t.max_speed_kmh is None and t.distance_m is None for t in stats.tracks)
+    assert stats.possession == {teams[1]: 1.0}  # image-space rule: the ball is at player 1's feet
+    (line,) = (e for e in logs if e["event"] == "clip_analyzed")
+    assert "reliable_homography_share" not in line
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_annotated_video_has_no_speed_label_without_pitch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _spy_draw_frame(monkeypatch)
-    result = _run(tmp_path, _components(keypoints=NullKeypointDetector()))
+    _run(tmp_path, replace(_components(), keypoints=None))
+    assert len(calls) == N_FRAMES
+    assert all(c.speeds == {} for c in calls)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_scene_cut_splits_tracks_without_pitch(tmp_path: Path) -> None:
+    tracker = FakeTracker(_tracks_script(PEOPLE))
+    components = replace(_components(ball=_cut_ball, tracker=tracker), keypoints=None)
+    result = _run(tmp_path, components, clip=_cut_clip(tmp_path))
+    assert tracker.resets == [CUT]
+    assert _stats(result).tracks == []  # split at the cut, no track lasts 3 s
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_clip_without_any_homography_still_writes_all_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_draw_frame(monkeypatch)
+    unseen = FakeKeypointDetector(H_FULL, pitch_model(PitchConfig()), visible=lambda _: False)
+    with structlog.testing.capture_logs() as logs:
+        result = _run(tmp_path, _components(keypoints=unseen))
+
+    assert {p.name for p in (tmp_path / "out").iterdir()} == set(ArtifactName)
+    (line,) = (e for e in logs if e["event"] == "clip_analyzed")
+    assert line["reliable_homography_share"] == 0.0
 
     radar = _radar(result)
     assert len(radar.frames) == N_FRAMES
@@ -337,9 +399,11 @@ def test_clip_without_detections_completes(tmp_path: Path) -> None:
     stats = _stats(result)
     assert stats.tracks == []
     assert stats.possession == {}
+    assert result.radar is not None
     for path in (result.radar, result.stats):
         assert "NaN" not in path.read_text()
         json.loads(path.read_text())
+    assert result.heatmap is not None
     assert result.heatmap.is_file()
 
 

@@ -74,12 +74,16 @@ class ClipInfo(_Doc):
 
 
 class ModelsInfo(_Doc):
+    """Weights in use. `pitch` is "disabled" when the pitch model is off."""
+
     detector: str
     pitch: str
     siglip: str
 
 
 class TrackDoc(_Doc):
+    """One track. Distance and speed are None when not measured, as without the pitch model."""
+
     track_id: int
     team: int
     role: Role

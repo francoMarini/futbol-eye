@@ -68,7 +68,7 @@ def create_app(
     app = FastAPI(
         lifespan=purge_lifespan(store, settings.queue),
         title="FutbolEye API",
-        summary="Analyse short football clips: annotated video, radar and statistics.",
+        summary="Analyse short football clips: annotated video and statistics.",
     )
     register_error_handlers(app)
     router = APIRouter(prefix=API_PREFIX)

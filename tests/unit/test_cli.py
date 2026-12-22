@@ -523,6 +523,30 @@ def test_analyze_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "reliable homography: 80%" in result.stdout
 
 
+def test_analyze_without_pitch_prints_only_the_written_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_analyze(_vid: Path, out_dir: Path, *_: Any) -> ClipResult:
+        return ClipResult(
+            annotated=out_dir / "annotated.mp4",
+            radar=None,
+            stats=out_dir / "stats.json",
+            heatmap=None,
+            processing_seconds=12.5,
+            reliable_homography_share=None,
+        )
+
+    _patch_pipeline(monkeypatch, fake_analyze)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, ["analyze", str(_video(tmp_path)), "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        str(out.resolve() / "annotated.mp4"),
+        str(out.resolve() / "stats.json"),
+        "processing time: 12.5 s",
+    ]
+
+
 def test_analyze_invalid_video_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"x")
