@@ -11,7 +11,7 @@ from typing import Annotated, NoReturn
 import typer
 
 from futbol_eye import __version__
-from futbol_eye.config import PitchConfig
+from futbol_eye.config import PitchConfig, Settings
 from futbol_eye.pitch.model import PitchModel
 from futbol_eye.training.config import TrainConfig, load_train_config
 from futbol_eye.training.metrics import (
@@ -253,6 +253,18 @@ def analyze(
     typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
 
 
+def _service_settings() -> Settings:
+    """Load the settings for a service command; a bad FUTBOL_EYE_* value exits 2."""
+    from pydantic import ValidationError  # noqa: PLC0415 - lazy: service only
+
+    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+
+    try:
+        return load_settings()
+    except (ValidationError, OSError) as exc:
+        _fail(f"invalid configuration: {exc}")
+
+
 @app.command()
 def api(
     host: Annotated[str, typer.Option("--host", help="Interface to bind.")] = DEFAULT_API_HOST,
@@ -261,10 +273,9 @@ def api(
     """Serve the HTTP API with uvicorn."""
     import uvicorn  # noqa: PLC0415 - lazy: service only
 
-    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
 
-    configure_logging(load_settings().log_level)
+    configure_logging(_service_settings().log_level)
     # log_config=None: keep our structlog handlers instead of uvicorn's own configuration.
     uvicorn.run(API_FACTORY, factory=True, host=host, port=port, log_config=None)
 
@@ -277,16 +288,14 @@ def worker() -> None:
     import rq  # noqa: PLC0415 - lazy: service only
     from redis import Redis  # noqa: PLC0415 - lazy: service only
 
-    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye.api.purge import purge_once  # noqa: PLC0415 - lazy: service only
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker import jobs  # noqa: PLC0415 - lazy: loads the pipeline
     from futbol_eye.worker.store import LocalArtifactStore  # noqa: PLC0415 - lazy: service only
 
-    settings = load_settings()
+    settings = _service_settings()
     configure_logging(settings.log_level)
-    LocalArtifactStore(settings.storage.root).purge_older_than(
-        settings.queue.job_ttl_s, time.time()
-    )
+    purge_once(LocalArtifactStore(settings.storage.root), settings.queue.job_ttl_s, time.time())
     try:
         jobs.preload_components()
     except ModuleNotFoundError as exc:
@@ -295,4 +304,5 @@ def worker() -> None:
         _fail(str(exc))
     connection = Redis.from_url(settings.queue.redis_url)
     queue = rq.Queue(settings.queue.queue_name, connection=connection)
-    rq.Worker([queue], connection=connection).work()
+    # rq sets its own loggers to INFO at import; pass the level so settings win.
+    rq.Worker([queue], connection=connection).work(logging_level=settings.log_level)

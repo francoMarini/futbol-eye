@@ -600,10 +600,17 @@ def test_analyze_unexpected_error_propagates(
 
 
 def _cli_settings(tmp_path: Path) -> Any:
-    return Settings(storage=StorageConfig(root=tmp_path / "data"))
+    return Settings(storage=StorageConfig(root=tmp_path / "data"), log_level="WARNING")
 
 
-def test_api_command_calls_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def log_levels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    levels: list[str] = []
+    monkeypatch.setattr("futbol_eye.logging.configure_logging", levels.append)
+    return levels
+
+
+def test_api_command_calls_uvicorn(monkeypatch: pytest.MonkeyPatch, log_levels: list[str]) -> None:
     calls: list[tuple[Any, dict[str, Any]]] = []
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr("futbol_eye.config.load_settings", lambda: _cli_settings(Path("x")))
@@ -615,6 +622,7 @@ def test_api_command_calls_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
     assert kwargs["host"] == "0.0.0.0"
     assert kwargs["port"] == 9001
     assert kwargs["log_config"] is None
+    assert log_levels == ["WARNING"]
 
 
 def test_api_command_defaults_to_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -630,6 +638,7 @@ class _WorkerCalls:
     def __init__(self) -> None:
         self.events: list[str] = []
         self.queues: list[Any] = []
+        self.work_level: str | None = None
 
 
 def _patch_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _WorkerCalls:
@@ -649,18 +658,23 @@ def _patch_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _WorkerCal
             calls.queues = queues
             calls.events.append("worker")
 
-        def work(self) -> bool:
+        def work(self, logging_level: str | None = None) -> bool:
             calls.events.append("work")
+            calls.work_level = logging_level
             return True
 
     monkeypatch.setattr(rq, "Worker", FakeWorker)
     return calls
 
 
-def test_worker_command_purges_and_starts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_worker_command_purges_and_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, log_levels: list[str]
+) -> None:
     calls = _patch_worker(monkeypatch, tmp_path)
     result = CliRunner().invoke(app, ["worker"])
     assert result.exit_code == 0, result.output
+    assert log_levels == ["WARNING"]
+    assert calls.work_level == "WARNING"
     assert calls.events == ["purge:86400", "preload", "worker", "work"]
     assert [q.name for q in calls.queues] == ["analysis"]
 
@@ -678,3 +692,29 @@ def test_worker_command_exits_2_without_ml_extra(
     assert result.exit_code == 2
     assert "ml extra" in result.output
     assert "work" not in calls.events
+
+
+def test_worker_survives_a_failing_startup_purge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+
+    def broken(self: Any, seconds: float, now: float) -> int:
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(store.LocalArtifactStore, "purge_older_than", broken)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 0, result.output
+    assert calls.events == ["preload", "worker", "work"]
+
+
+@pytest.mark.parametrize("command", ["api", "worker"])
+def test_service_commands_exit_2_on_invalid_settings(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    monkeypatch.setenv("FUTBOL_EYE_QUEUE__PURGE_INTERVAL_S", "-5")
+    monkeypatch.setattr("futbol_eye.config.load_settings", Settings)
+    result = CliRunner().invoke(app, [command])
+    assert result.exit_code == 2
+    assert "invalid configuration" in result.output
+    assert "Traceback" not in result.output

@@ -65,7 +65,6 @@ def create_app(
     redis_ping: Callable[[], bool],
 ) -> FastAPI:
     """Build the API around an already wired job service and artifact store."""
-
     app = FastAPI(
         lifespan=purge_lifespan(store, settings.queue),
         title="FutbolEye API",
