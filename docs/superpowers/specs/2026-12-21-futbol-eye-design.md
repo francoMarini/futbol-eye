@@ -1,6 +1,7 @@
 # FutbolEye — Design
 
-- **Status:** Approved by the owner on 2026-12-21
+- **Status:** Approved by the owner on 2026-12-21. Amended on 2026-12-22: the pitch model is off by
+  default and the demo has no radar (owner decision, ADR 0012)
 - **Date:** 2026-12-21
 - **Owner:** Franco Marini (`francoMarini` on GitHub)
 - **Repository (to be created in phase 2):** `github.com/francoMarini/futbol-eye`
@@ -11,8 +12,8 @@ FutbolEye (`futbol-eye`) is an open-source computer-vision system that analyses 
 televised football matches. It produces:
 
 - an annotated video,
-- a synchronised 2D top-down pitch view (the "radar"),
-- an end-of-clip statistics summary.
+- an end-of-clip statistics summary,
+- optionally, with the experimental pitch model, a 2D top-down pitch view (the "radar").
 
 The project is a **portfolio piece** for a technical audience: recruiters, hiring managers,
 senior engineers and tech leads arriving from LinkedIn. They judge it from the repository
@@ -33,9 +34,11 @@ first, so engineering quality matters more than a spectacular demo:
 2. **Tracking.** People keep stable IDs over time.
 3. **Teams.** Players are assigned to teams without supervision.
 4. **Ball recovery.** Short gaps in ball detection are filled by interpolation.
-5. **Pitch localisation.** A per-frame homography from the image to pitch metres.
-6. **Metrics.** Speed, distance, possession and heatmaps.
-7. **Rendering.** The annotated video, the radar data and the summary assets.
+5. **Pitch localisation (experimental, off by default).** A per-frame homography from the image to
+   pitch metres.
+6. **Metrics.** Possession and visible time. With the pitch model, also speed, distance and heatmaps.
+7. **Rendering.** The annotated video and the statistics. With the pitch model, also the radar data
+   and the heatmaps.
 8. **Library and CLI.** `futbol_eye` is a typed Python library with a CLI.
 9. **Service.** A FastAPI service plus RQ workers, run as one Docker image under docker compose.
 10. **Reproducible training.** Training on Google Colab (free tier), with configs in files,
@@ -118,11 +121,10 @@ conditions:
 
 | # | Source | Licence | Notes |
 |---|---|---|---|
-| 1–3 | NK Nafta 1903, 2.SNL 2018-19 full halves on Wikimedia Commons, e.g. `File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._polčas.webm`, from 3 different matches (category "Videos of association football in Slovenia") | CC BY 3.0, attribution "NK Nafta 1903" plus the source link | 1440p club recordings. The Commons licence review is pending: re-check before publishing |
-| 4 | DVIDS, 2023 DoD Armed Forces Soccer Tournament, Marine Corps vs Air Force (`dvidshub.net/webcast/31588`) | Public domain (US Government work) | Add the DVIDS "no DoD endorsement" disclaimer |
+| 1–4 | NK Nafta 1903 first-team matches of 2018-19 on Wikimedia Commons, from 4 different matches (category "Videos of association football in Slovenia") | CC BY 3.0, attribution "NK Nafta 1903" plus the source link | Mostly 1440p club recordings. The Commons licence review is pending: re-check before publishing. No youth matches: they show minors |
 
 - **Format:** each clip is a 15–20 s segment at 720p, cut from the source.
-- **Selection:** before final selection the builder looks at each candidate (Commons and DVIDS
+- **Selection:** before final selection the builder looks at each candidate (Commons
   pages, preview frames) to confirm a broadcast-like elevated wide camera. The owner approves
   the final segment list.
 - **What gets republished:** only the annotated outputs and the trimmed segments. Raw source
@@ -131,15 +133,11 @@ conditions:
   under each clip in the Space.
 - **Excluded:** CC BY-SA sources (to avoid share-alike on outputs), DFL and SoccerNet footage
   (redistribution forbidden or under NDA), and stock sites (no "standalone redistribution").
-- **Go/no-go checkpoint (owner decision).**
-  - Before the Space is built, `render-demo` reports per clip the **share of frames with a
-    reliable homography**. The threshold is **≥ 60 %**.
-  - A clip below the threshold is replaced by a segment from another Nafta match where the
-    pitch markings are more visible.
-  - A clip with a mostly empty radar is never published.
-  - If the alternates also fail, the owner decides at that point whether to label ~50 Nafta
-    frames (CC BY 3.0, using the 4–6-click homography tool) and add them to keypoint
-    training. This is not planned up front.
+- **Go/no-go checkpoint: failed on 2026-12-22.** The threshold was a reliable homography in at least
+  60 % of a clip's frames. None of 19 matches reached it, and the best windows showed wrong pitch
+  lines. The owner chose a demo without the radar (ADR 0012). The DVIDS match was dropped: it is
+  played on an American football field.
+- **Approval replaces the gate:** the owner looks at every rendered clip before it is published.
 - **Known risk: domain shift.** The models train on Bundesliga TV broadcasts but run in the
   demo on lower-league club footage. The README states this limitation. Official metrics are
   the ones on the Roboflow test split.
@@ -165,7 +163,7 @@ conditions:
 | Ball detection | Single detector at 1280 · second ball-only model with slicing | **Single detector, YOLO26s at 1280** | Slicing costs 4–9× more on CPU. Gaps are covered by interpolation and ball recall is reported |
 | Weights delivery | Baked into the image · downloaded from HF Hub at a pinned revision | **Download, pinned revision, cache volume** | Code and model lifecycles stay separate, and the image stays small |
 | Demo hosting | Docker Space · Gradio Space · Static Space | **Static Space** | The only free option. It also gives full design control |
-| Radar in the demo | Pre-rendered second video · canvas drawn from JSON | **Canvas from JSON** | Crisp at any size, KB instead of MB, exact sync, and it shows the camera trapezoid |
+| Radar in the demo | Label footage and retrain · retrain only · no radar | **No radar** | The pitch model does not generalise to the demo footage (ADR 0012) |
 | Demo rendering | Colab GPU · local · GitHub Actions `workflow_dispatch` | **GitHub Actions `render-demo`** | Proves the CPU path with the real image. Reproducible, with no Colab quota or laptop use |
 | Task runner | Makefile · justfile | **Makefile** | Already present on macOS and on runners, so contributors install nothing extra |
 
@@ -283,7 +281,11 @@ values below are initial defaults.
 - **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the trail
   draws them fainter.
 
-### 7.5 Pitch localisation
+### 7.5 Pitch localisation (experimental)
+
+Off by default (`models.pitch_enabled`, ADR 0012). This section describes the behaviour when it is on.
+When it is off the pipeline runs as in the degraded mode below for the whole clip, and leaves out
+`radar.json` and `heatmap.png`.
 
 - **Pitch model:** the 32 keypoints of the Roboflow pitch configuration, on a FIFA-standard
   105×68 m pitch. Real pitch dimensions may differ, and the README states this.
@@ -342,9 +344,9 @@ values below are initial defaults.
 | Artifact | Content |
 |---|---|
 | `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), ball trail with interpolated points fainter, and a possession bar |
-| `radar.json` | Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. Schema versioned and validated with pydantic |
-| `stats.json` | Per player: team, visible time, distance, max speed. Per team: possession %. Clip metadata, pipeline and model revisions |
-| `heatmap.png` | Per-team heatmaps on a pitch drawing |
+| `radar.json` | Only with the pitch model. Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. Schema versioned and validated with pydantic |
+| `stats.json` | Per player: team, visible time, and distance and max speed (null without the pitch model). Per team: possession %. Clip metadata, pipeline and model revisions |
+| `heatmap.png` | Only with the pitch model. Per-team heatmaps on a pitch drawing |
 
 ## 8. Service (API and workers)
 
@@ -388,23 +390,19 @@ values below are initial defaults.
   with the outputs.
 - **Layout:**
   - a clip selector with 4 clips and the licence/attribution under each;
-  - the annotated video and the radar side by side, stacked on mobile;
-  - the summary below: heatmap and statistics table.
-- **Radar:**
-  - A `<canvas>` reads `radar.json` and syncs on `video.currentTime`, including when paused and
-    when seeking.
-  - It draws vector pitch lines, players in team colours, referees in yellow, the ball with its
-    trail, and the semi-transparent camera trapezoid.
+  - the annotated video as the main element;
+  - the summary: possession, and a table of tracks grouped by team with their visible time;
+  - a note that possession is estimated from distances in the image.
 - **Style:** a sober dark "sports broadcast graphics" look:
-  - anthracite background and a desaturated green pitch with thin white lines;
+  - anthracite background;
   - team colours matching the annotated video;
   - tabular numerals in the stats;
   - no decorative animation.
 - **Mockup gate:** before implementing the Space, the builder produces a visual mockup with
   fake data and the owner approves it.
-- **The JS stays a thin player.** All projection and metric logic stays in Python. One
+- **The JS stays a thin player.** All metric logic stays in Python. One
   Playwright smoke test runs in CI: it loads the page with fixture data, checks that the
-  canvas draws and that a seek updates the radar.
+  clips, their attributions and the statistics appear, and that switching clip updates them.
 - **README asset:** a GIF generated by `render-demo` with ffmpeg from one clip.
 
 ## 10. Training and evaluation
@@ -502,12 +500,14 @@ values below are initial defaults.
   9. Homography quality gating, corner-based smoothing and degraded mode.
   10. Coverage threshold and adapter exclusions.
   11. Unauthenticated API: scope and what public exposure would need.
+  12. Pitch model off by default, and a demo without a radar.
 - **README** (written in phase 3 with `create-readme`, then `humanizer`): the sections required
   by the brief, real metrics, honest limitations.
   - Single TV camera, so off-screen players are unseen and distances cover visible time only.
   - Domain shift on the demo clips.
-  - Assumed pitch size.
-  - No ground truth for speed or distance.
+  - The pitch model does not generalise to this footage, so it is off by default. The README tells
+    how this was found.
+  - Possession is estimated from image distances and has no ground truth.
 
 ## 14. Phases and milestones
 
@@ -558,7 +558,7 @@ The plan will mark these explicitly.
 | Risk | Mitigation |
 |---|---|
 | DFL provenance of the training data | "Publicly available" wording, ADR, no redistribution, disclosure in the model card |
-| Domain shift hurts demo quality, especially keypoints on club footage | Degraded mode, honest README, pick segments where the pitch markings are visible |
+| Domain shift hurts demo quality, especially keypoints on club footage | It happened: the pitch model is off by default and the demo has no radar (ADR 0012) |
 | Commons licence review of the Nafta files still pending | Re-verify before publishing, and keep alternates from other Nafta matches |
 | `trackers` is beta | Pinned version and the `Tracker` protocol for a quick adapter swap |
 | Runner disk (14 GB) and image size | CPU-only torch, multi-stage image, disk cleanup step, model weights outside the image |
