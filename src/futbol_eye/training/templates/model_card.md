@@ -22,10 +22,7 @@ football clips into an annotated video, a summary and, with its experimental pit
 - Epochs: ${epochs} (early stopping patience ${patience})
 - Batch size: ${batch}
 - Seed: ${seed}
-- Horizontal flip probability (`fliplr`): ${fliplr}
-- Training run: ${wandb_url}
-
-W&B logs scalar metrics only; no dataset images are uploaded.
+- Horizontal flip probability (`fliplr`): ${fliplr}${training_run}
 
 ## Intended use
 

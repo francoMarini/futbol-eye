@@ -10,7 +10,6 @@ TEMPLATE_PACKAGE = "futbol_eye.training.templates"
 TEMPLATE_NAME = "model_card.md"
 NOT_MEASURABLE = "n/a (not measurable)"
 NOT_AVAILABLE = "n/a"
-WANDB_NOT_RECORDED = "not recorded"
 PERCENT_SCALE = 100
 BASE_TAGS = ("football", "soccer", "yolo26")
 TASK_TAGS = {"detect": "object-detection", "pose": "keypoint-detection"}
@@ -77,6 +76,16 @@ def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items)
 
 
+def _training_run(wandb_url: str) -> str:
+    """The link to the W&B run; empty without one, so the card does not mention W&B."""
+    if not wandb_url:
+        return ""
+    return (
+        f"\n- Training run: {wandb_url}\n\n"
+        "W&B logs scalar metrics only; no dataset images are uploaded."
+    )
+
+
 def render_model_card(
     cfg: TrainConfig, metrics: DetectionMetrics | PitchMetrics, wandb_url: str
 ) -> str:
@@ -102,7 +111,7 @@ def render_model_card(
         batch=cfg.batch,
         seed=cfg.seed,
         fliplr=cfg.fliplr,
-        wandb_url=wandb_url or WANDB_NOT_RECORDED,
+        training_run=_training_run(wandb_url),
         metrics_section=section,
         dataset_id=f"{ds.workspace}/{ds.project}",
         dataset_version=ds.version,
