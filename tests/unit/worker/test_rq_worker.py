@@ -191,3 +191,18 @@ def test_job_timeout_applies_in_the_job_process(stack: _Stack) -> None:
     assert view is not None
     assert view.error is not None
     assert "JobTimeoutException" in view.error
+
+
+def test_a_job_process_that_dies_fails_its_job_and_not_the_worker(stack: _Stack) -> None:
+    """As when the kernel kills it for memory: nothing in the job process can report it."""
+    worker = stack.start_worker()
+    job = stack.queue.enqueue("signal.raise_signal", int(signal.SIGKILL), job_id=JOB)
+    _wait_for_status(job, RqStatus.FAILED)
+    view = stack.service.get(JOB)
+    assert view is not None
+    assert view.status is JobStatus.FAILED
+    assert view.error is not None
+    assert "terminated unexpectedly" in view.error
+    assert "signal 9" in view.error
+    _wait_for_status(stack.sleep_job(0, OTHER), RqStatus.FINISHED)
+    stack.finish(worker)
