@@ -1,0 +1,59 @@
+# Local or private use only: the API has no authentication (docs/adr/0011-unauthenticated-api.md).
+# Configure with: cp .env.example .env
+# Scale with: docker compose up --scale worker=3
+name: futbol-eye
+
+x-app: &app
+  image: ghcr.io/francomarini/futbol-eye:${IMAGE_TAG:-edge}
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: runtime
+  env_file:
+    - path: .env
+      required: false
+  # An init process forwards signals and reaps orphans. Without it Python is PID 1, where a
+  # SIGTERM that arrives before a handler is installed (while the worker loads models) is ignored.
+  init: true
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *app
+    command: ["futbol-eye", "api", "--host", "0.0.0.0", "--port", "8000"]
+    environment: &app-env
+      FUTBOL_EYE_QUEUE__REDIS_URL: redis://redis:6379/0
+      FUTBOL_EYE_STORAGE__ROOT: /data
+      FUTBOL_EYE_MODELS__CACHE_DIR: /models
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - artifacts:/data
+
+  worker:
+    <<: *app
+    command: ["futbol-eye", "worker"]
+    environment: *app-env
+    volumes:
+      - artifacts:/data
+      - models:/models
+    # The image healthcheck probes the API, which the worker does not serve.
+    healthcheck:
+      disable: true
+    # On SIGTERM the worker finishes its current job first; this is just over the default
+    # job timeout (900 s). An idle worker stops at once.
+    stop_grace_period: 16m
+
+volumes:
+  artifacts:
+  models:
