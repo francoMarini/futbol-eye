@@ -27,8 +27,14 @@ package (`ByteTrackTracker`, Apache-2.0).
   activation thresholds, the minimum IoU and the minimum consecutive frames. The lost-track
   buffer is configured in seconds and converted to frames from the clip's frame rate, never
   hard-coded. `trackers` has no separate low-confidence threshold, so there is no such setting.
-- The ball is not tracked. Short gaps in ball detection are filled by interpolation in
-  `futbol_eye.ball`.
+- The ball is not tracked. `futbol_eye.ball` chooses it after pass 1, from every ball box of every
+  frame:
+  - The most confident box of a frame is often a bright shoe, which can score higher than the
+    ball. The real ball is usually another box of the same frame.
+  - Dynamic programming finds the best path over each shot, with at most one box per frame.
+    Confidence adds to its score; fast movement, skipped frames and starting again at another
+    place cost. The costs and limits are in `BallConfig`.
+  - Short gaps in the path are filled by interpolation, but not where it starts again elsewhere.
 - `trackers` is pinned (`trackers==2.7.1`) because the package is in beta and its signatures
   may change.
 - The tracker is reset on scene cuts, so ids do not carry across a cut. There is no
@@ -64,3 +70,9 @@ clear majority on both sides. `switch_min_side_s` is not a strict minimum for ei
 still split the track, a few frames off. If both teams read as the same colour, the second most
 common colour is not a team's kit, and may be shade. The cost is one small crop per box in pass 1:
 under half a millisecond per 720p frame on a laptop.
+
+The settings of the ball path were tuned on three of the six candidate clips for the demo (`dob`,
+`ilirija` and `bilje`). The other three were checked by eye with the prototype, on sampled still
+frames where the ball can be seen: the marker was on it in 25 of 32 (`bravo` 8 of 10, `sampion` 6
+of 11, `beltinci` 11 of 11). That is a small sample, not a measured accuracy. The marker still goes
+to a shoe at times, mostly when the ball is held or out of sight.

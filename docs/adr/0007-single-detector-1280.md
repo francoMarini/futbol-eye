@@ -17,8 +17,9 @@ The pipeline has to process 20 s of 720p video in at most 600 s on 4 vCPU.
 - It runs at `imgsz` 1280 (`DetectionConfig.imgsz`). The higher input resolution helps the
   small ball more than a second model would, and one model keeps the CPU time within the
   600 s target.
-- Gaps in ball detection are covered by interpolation in `futbol_eye.ball`, and ball recall
-  is reported with the evaluation results instead of being claimed.
+- The detector's most confident ball box is not taken as the ball: `futbol_eye.ball` chooses a path
+  among all the boxes and fills its short gaps by interpolation (ADR 0006). Ball recall is
+  reported with the evaluation results instead of being claimed.
 - Slicing and a ball-only model are rejected for v1.
 
 ## Consequences

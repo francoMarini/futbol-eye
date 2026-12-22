@@ -173,7 +173,10 @@ class TeamsConfig(_Frozen):
 class BallConfig(_Frozen):
     max_gap_s: PositiveFloat = Field(
         default=1.0,
-        description="Longest ball gap interpolated, s.",
+        description=(
+            "Longest ball gap interpolated, s. The ball positions on its two sides must also be "
+            "at most max_link_s apart."
+        ),
     )
     neutral_confidence: float = Field(
         default=0.2,
@@ -181,39 +184,50 @@ class BallConfig(_Frozen):
         le=1,
         description=(
             "Confidence at which a ball candidate neither helps nor hurts the path it is on "
-            "(confidence); each candidate adds the difference times the frame duration."
+            "(confidence); each candidate adds the difference times the frame duration. Tuned on "
+            "three broadcast clips."
         ),
     )
     free_speed_diag_per_s: NonNegativeFloat = Field(
         default=0.1,
-        description="Ball speed in the image that costs nothing, frame diagonals per second.",
+        description=(
+            "Ball speed in the image that costs nothing, frame diagonals per second. Tuned on "
+            "three broadcast clips."
+        ),
     )
     speed_cost: NonNegativeFloat = Field(
         default=0.24,
         description=(
             "Cost of a link between two candidates for each frame diagonal per second above "
-            "free_speed_diag_per_s (confidence, times one frame duration)."
+            "free_speed_diag_per_s (confidence, times one frame duration). Tuned on three "
+            "broadcast clips."
         ),
     )
     skipped_frame_cost: NonNegativeFloat = Field(
         default=0.01,
         description=(
             "Cost of each frame without a ball inside a link "
-            "(confidence, times one frame duration)."
+            "(confidence, times one frame duration). Tuned on three broadcast clips."
         ),
     )
     max_link_speed_diag_per_s: PositiveFloat = Field(
         default=0.75,
-        description="Fastest ball movement within one link, frame diagonals per second.",
+        description=(
+            "Fastest ball movement within one link, frame diagonals per second. Tuned on three "
+            "broadcast clips."
+        ),
     )
     max_link_s: PositiveFloat = Field(
-        default=1.0, description="Longest time between two linked candidates, s."
+        default=1.0,
+        description=(
+            "Longest time between two linked candidates, s. Tuned on three broadcast clips."
+        ),
     )
     restart_cost_s: NonNegativeFloat = Field(
         default=0.12,
         description=(
             "Cost of breaking the path and starting again at another place, "
-            "seconds at confidence 1."
+            "seconds at confidence 1. Tuned on three broadcast clips."
         ),
     )
 

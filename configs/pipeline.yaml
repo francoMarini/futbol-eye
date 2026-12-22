@@ -63,24 +63,31 @@ pipeline:
     # Crops per embedding batch.
     embed_batch_size: 32
   ball:
-    # Longest ball gap interpolated, s.
+    # Longest ball gap interpolated, s. The ball positions on its two sides must also be
+    # at most max_link_s apart.
     max_gap_s: 1.0
     # Confidence at which a ball candidate neither helps nor hurts the path it is on; each
-    # candidate adds the difference times the frame duration.
+    # candidate adds the difference times the frame duration. Tuned on three broadcast clips.
     neutral_confidence: 0.2
-    # Ball speed in the image that costs nothing, frame diagonals per second.
+    # Ball speed in the image that costs nothing, frame diagonals per second. Tuned on three
+    # broadcast clips.
     free_speed_diag_per_s: 0.1
     # Cost of a link for each frame diagonal per second above free_speed_diag_per_s
-    # (confidence, times one frame duration).
+    # (confidence, times one frame duration). Tuned on three broadcast clips.
     speed_cost: 0.24
     # Cost of each frame without a ball inside a link (confidence, times one frame duration).
+    # Tuned on three broadcast clips.
     skipped_frame_cost: 0.01
-    # Fastest ball movement within one link, frame diagonals per second.
+    # Fastest ball movement within one link, frame diagonals per second. Tuned on three
+    # broadcast clips.
     max_link_speed_diag_per_s: 0.75
-    # Longest time between two linked candidates, s.
+    # Longest time between two linked candidates, s. Tuned on three broadcast clips.
     max_link_s: 1.0
     # Cost of breaking the path and starting again at another place, seconds at confidence 1.
+    # Tuned on three broadcast clips.
     restart_cost_s: 0.12
+  # Mostly unused while the pitch model is off (models.pitch_enabled, the default), but
+  # scene_cut_threshold always applies.
   pitch:
     # Pitch length, m (FIFA).
     length_m: 105.0
