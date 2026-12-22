@@ -20,6 +20,7 @@ from futbol_eye.demo import render
 from futbol_eye.demo.manifest import Manifest, ManifestClip
 from futbol_eye.io.frame_rate import VariableFrameRateError
 from futbol_eye.io.video import InvalidVideoError
+from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pipeline import ClipResult
 
 REVISIONS = {"detector": "coco:yolo26s.pt", "pitch": "disabled", "siglip": "repo@sha"}
@@ -243,6 +244,21 @@ def test_render_fails_when_the_annotated_video_cannot_be_read(env: _Env) -> None
     assert result.exit_code == 2
     assert "clip one: cannot open video" in result.output
     assert not (env.out / "manifest.json").exists()
+
+
+def test_render_fails_when_the_weights_cannot_be_downloaded(
+    env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreachable(_settings: Any) -> None:
+        raise WeightsDownloadError("cannot download user/repo@abc: ConnectError: no route to host")
+
+    monkeypatch.setattr(components, "build_components", unreachable)
+
+    result = env.invoke()
+
+    assert result.exit_code == 2
+    assert "error: cannot download user/repo@abc: ConnectError: no route to host" in result.output
+    assert not env.out.exists()
 
 
 def test_render_fails_when_a_source_is_missing(env: _Env) -> None:
