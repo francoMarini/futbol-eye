@@ -1,0 +1,184 @@
+# Two runs publish the demo. The first renders it and keeps the site as an artifact; the second,
+# given the id of the first, uploads that artifact. What goes online is what was looked at.
+name: Render demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_run:
+        description: Id of the render run to publish. Leave empty to render.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/francomarini/futbol-eye:edge
+
+jobs:
+  render:
+    if: inputs.publish_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+      # edge is built from main after each merge: the digest tells which build made this demo.
+      - name: Pull the image
+        timeout-minutes: 15
+        run: |
+          docker pull --quiet "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "Image: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/model-cache
+        with:
+          image: ${{ env.IMAGE }}
+      # The container runs as uid 1000, which is not the runner's user.
+      - name: Output folders
+        run: sudo install -d -o 1000 -g 1000 "$RUNNER_TEMP/sources" "$RUNNER_TEMP/rendered"
+      - name: Download the sources
+        timeout-minutes: 30
+        run: |
+          docker run --rm \
+            --volume "$PWD/demo/clips.yaml:/demo/clips.yaml:ro" \
+            --volume "$RUNNER_TEMP/sources:/demo/sources" \
+            "$IMAGE" \
+            futbol-eye fetch-demo-sources --catalog /demo/clips.yaml --out /demo/sources
+      - name: Render the clips
+        timeout-minutes: 75
+        run: |
+          docker run --rm \
+            --volume "$MODELS_DIR:/models" \
+            --volume "$PWD/demo/clips.yaml:/demo/clips.yaml:ro" \
+            --volume "$RUNNER_TEMP/sources:/demo/sources:ro" \
+            --volume "$RUNNER_TEMP/rendered:/demo/rendered" \
+            "$IMAGE" \
+            futbol-eye render-demo --catalog /demo/clips.yaml --sources /demo/sources \
+              --out /demo/rendered
+      - name: Assemble the site
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/rendered"
+          mkdir "$RUNNER_TEMP/site"
+          cp -R space/. "$RUNNER_TEMP/rendered/." "$RUNNER_TEMP/site"
+      # 14 days to look at the site before publishing it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-site
+          path: ${{ runner.temp }}/site
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-gif
+          path: ${{ runner.temp }}/site/demo.gif
+          if-no-files-found: error
+          retention-days: 14
+      - name: Summary
+        env:
+          TARGET_S: "600"
+        run: |
+          {
+            echo
+            echo "| Clip | Processing time | Within $TARGET_S s |"
+            echo "|---|---|---|"
+            jq -r --argjson target "$TARGET_S" '.clips[] |
+              "| \(.slug) | \(.processing_seconds | round) s | " +
+              "\(if .processing_seconds <= $target then "yes" else "no" end) |"
+            ' "$RUNNER_TEMP/site/manifest.json"
+            echo
+            echo "To look at the site:"
+            echo
+            echo '```'
+            echo "gh run download $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY --name demo-site --dir demo-site"
+            echo "python3 -m http.server --bind 127.0.0.1 --directory demo-site"
+            echo '```'
+            echo
+            echo "To publish it (only a run on main is accepted):"
+            echo
+            echo '```'
+            echo "gh workflow run render-demo.yml --repo $GITHUB_REPOSITORY -f publish_run=$GITHUB_RUN_ID"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: inputs.publish_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read  # to read the render run and download its artifact
+    # Two uploads at once could leave files of both.
+    concurrency:
+      group: publish-demo
+      cancel-in-progress: false
+    env:
+      PUBLISH_RUN: ${{ inputs.publish_run }}
+    steps:
+      # The event matters too: a pull request from a fork can have a branch called main.
+      - name: Check the render run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! $PUBLISH_RUN =~ ^[0-9]+$ ]]; then
+            echo "::error::publish_run must be the numeric id of a run"
+            exit 1
+          fi
+          runs="repos/$GITHUB_REPOSITORY/actions/runs"
+          workflow=$(gh api "$runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          found=$(gh api "$runs/$PUBLISH_RUN" \
+            --jq '"\(.workflow_id) \(.event) \(.head_branch) \(.conclusion)"')
+          expected="$workflow workflow_dispatch main success"
+          if [[ $found != "$expected" ]]; then
+            echo "::error::run $PUBLISH_RUN is '$found', expected '$expected'"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: demo-site
+          path: ${{ runner.temp }}/site
+          run-id: ${{ inputs.publish_run }}
+          github-token: ${{ github.token }}
+      # The upload deletes what the site lacks, so an incomplete site must not get there.
+      - name: Check the site
+        run: |
+          for file in README.md index.html manifest.json; do
+            test -f "$RUNNER_TEMP/site/$file" || { echo "::error::$file is missing"; exit 1; }
+          done
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          save-cache: false
+      # The train extra has huggingface_hub at the version of uv.lock, without the torch of ml.
+      - run: uv sync --locked --no-dev --extra train
+      - name: Upload to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE: FrankImLate/futbol-eye
+        run: |
+          : "${HF_TOKEN:?the repository secret is not set}"
+          .venv/bin/python - <<'PY'
+          import os
+
+          from huggingface_hub import HfApi
+
+          env = os.environ
+          run_id = env["PUBLISH_RUN"]
+          HfApi(token=env["HF_TOKEN"]).upload_folder(
+              repo_id=env["SPACE"],
+              repo_type="space",
+              folder_path=f"{env['RUNNER_TEMP']}/site",
+              # Remote files that are not in the site go away; those that are get replaced.
+              delete_patterns="*",
+              commit_message=f"Publish the demo of render run {run_id}",
+              commit_description=(
+                  f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+              ),
+          )
+          PY
+          echo "Published run $PUBLISH_RUN to https://huggingface.co/spaces/$SPACE" \
+            >> "$GITHUB_STEP_SUMMARY"
