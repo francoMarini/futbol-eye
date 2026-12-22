@@ -47,6 +47,25 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   failed-job registry entry), kept until the TTL, and the job stays visible as `stopped` in
   RQ's own tools until then. The worker may also recreate the job directory with partial
   outputs before it is killed; the purge removes it after the TTL.
+- The worker loads the models once, then RQ's `Worker` forks a process per job. Torch is limited
+  to one thread in the worker process before any model is loaded (`preload_components`).
+  - Cause: torch's Linux wheels use GNU OpenMP, whose thread pool does not survive a fork. If the
+    parent has run a parallel region, the first one in the child waits forever.
+  - Evidence: in the CI run of 2026-12-22 the first job of the compose stack stayed at progress 0.
+    A separate probe that preloads and forks in the same way had 2 torch threads before the fork
+    and hung in the same place, a tensor copy in the first Ultralytics predict.
+  - The limit is explicit code, not `OMP_NUM_THREADS`: Ultralytics defaults that variable to 1, yet
+    the probe still had 2 threads.
+  - Jobs keep their speed: Ultralytics sets the thread count from the CPUs at its first predict,
+    in the job process. `analyze` on the command line does not fork and is not limited.
+  - `tests/integration/test_worker_fork.py` runs every model in a forked child and guards this.
+
+## Alternatives considered
+
+- RQ's `SpawnWorker` starts a fresh interpreter per job, so no thread state is inherited, but it
+  reloads the models for every job. It is the fallback if the thread limit is not enough.
+- RQ's `SimpleWorker` runs jobs in the worker process. There is no job process to kill, so stopping
+  a running job (`DELETE`) would not work.
 
 ## Consequences
 

@@ -27,6 +27,20 @@ def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
     return {"detector": detector, "pitch": pitch, "siglip": siglip}
 
 
+def limit_torch_threads() -> None:
+    """Make torch single-threaded in this process. For a parent that forks after loading models.
+
+    Torch's Linux wheels use GNU OpenMP. Once a process has run a parallel region (loading
+    weights is enough), its thread pool does not survive a fork: the first parallel region in
+    the child waits forever for threads that do not exist there. With one thread, torch starts no
+    parallel region. A forked child is not stuck on one thread: Ultralytics sets the count from
+    the CPUs at its first predict. See ADR 0004.
+    """
+    import torch  # noqa: PLC0415
+
+    torch.set_num_threads(1)
+
+
 def build_components(settings: Settings) -> PipelineComponents:
     """Resolve the pinned weights and load every adapter (needs the ``ml`` extra)."""
     from futbol_eye.detection.ultralytics_detector import UltralyticsDetector  # noqa: PLC0415

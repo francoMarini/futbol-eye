@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -402,6 +404,38 @@ def test_cancel_job_vanishing_mid_call_still_cleans_store(
     assert not store.job_dir(JOB).exists()
 
 
+@pytest.fixture
+def torch_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """A fake torch module, recording the thread counts it is given."""
+    counts: list[int] = []
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(set_num_threads=counts.append))
+    return counts
+
+
+def test_preload_limits_torch_to_one_thread_before_loading_the_models(
+    torch_threads: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at_build: list[int] = []
+
+    def build(_: Settings) -> Any:
+        at_build.extend(torch_threads)
+        return _FakeComponents()
+
+    monkeypatch.setattr(jobs, "build_components", build)
+    jobs.preload_components()
+    assert at_build == [1]
+
+
+def test_run_analysis_without_preload_keeps_the_torch_threads(
+    torch_threads: list[int], store: LocalArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_pipeline(monkeypatch)
+    _upload(store)
+    jobs.run_analysis(JOB)
+    assert torch_threads == []
+
+
+@pytest.mark.usefixtures("torch_threads")
 def test_preload_components_builds_once_and_run_analysis_reuses_them(
     runtime_calls: dict[str, int],
 ) -> None:

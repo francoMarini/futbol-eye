@@ -21,7 +21,7 @@ from rq.exceptions import InvalidJobOperation, NoSuchJobError
 from rq.job import Job
 from rq.job import JobStatus as RqStatus
 
-from futbol_eye.components import build_components
+from futbol_eye.components import build_components, limit_torch_threads
 from futbol_eye.config import QueueConfig, Settings, load_settings
 from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.pipeline.run import analyze_clip
@@ -224,8 +224,14 @@ def _get_components(settings: Settings) -> PipelineComponents:
 
 
 def preload_components() -> None:
-    """Load the settings and the models now, so the first job does not pay for it."""
-    _get_components(_get_settings())
+    """Load the settings and the models now, so the first job does not pay for it.
+
+    For the worker process only, which RQ forks for each job: torch must be limited to one
+    thread before any model is loaded, or inference hangs in the job process.
+    """
+    settings = _get_settings()
+    limit_torch_threads()
+    _get_components(settings)
 
 
 class _ProgressWriter:
