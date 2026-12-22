@@ -12,7 +12,17 @@ unrelated views.
 
 ## Decision
 
-- A fit is used only if `HomographyFit.is_reliable(cfg)`.
+- A fit is used only if `HomographyFit.is_reliable(cfg)`, which requires all of:
+  - at least `min_inliers` (default 6) RANSAC inliers. A homography has 8 degrees of freedom, so
+    it fits any 4 points exactly: the error is zero even when the points are wrong. Two more
+    points give the redundancy that makes a wrong one visible;
+  - inliers that are at least `min_inlier_ratio` (default 0.6) of the confident keypoints, so
+    a fit that a large part of the keypoints contradicts is rejected;
+  - an RMS reprojection error of at most `max_rms_error_m` (default 2.0 m). It is computed over
+    the inliers only, which RANSAC already limits to `ransac_reproj_threshold_m` (default
+    1.0 m), so with the defaults the first two conditions do the work.
+
+  `min_points` (4) stays the minimum for attempting a fit, not for trusting it.
 - The four image corners are projected to the pitch, smoothed with a One Euro filter
   (Casiez et al., CHI 2012), and the matrix is rebuilt with `cv2.getPerspectiveTransform`.
   Smoothing corners keeps the matrix a valid projective map, which element-wise matrix

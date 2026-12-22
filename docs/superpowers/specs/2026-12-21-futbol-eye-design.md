@@ -291,8 +291,11 @@ values below are initial defaults.
   ≥ 0.5 are kept.
 - **Homography:** needs at least 4 non-collinear points, then `cv2.findHomography` with RANSAC.
 - **Quality gate:**
-  - Measured as the RMS reprojection error in metres plus the inlier count.
-  - A frame below the gate is **unreliable**.
+  - A fit passes only with at least 6 RANSAC inliers, inliers that are at least 60 % of the
+    confident keypoints, and an RMS reprojection error over the inliers of at most 2 m.
+  - 4 inliers are not enough: a homography fits any 4 points exactly, so the error is zero
+    even when the points are wrong.
+  - A frame that fails the gate is **unreliable**.
   - The last good homography is held for at most ~0.5 s, after which the homography is
     **lost**.
 - **Smoothing:**

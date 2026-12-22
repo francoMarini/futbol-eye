@@ -138,7 +138,22 @@ class PitchConfig(_Frozen):
     max_rms_error_m: PositiveFloat = Field(
         default=2.0, description="Maximum RMS reprojection error to accept a homography, m."
     )
-    min_inliers: PositiveInt = Field(default=4, description="Minimum RANSAC inliers to accept.")
+    min_inliers: PositiveInt = Field(
+        default=6,
+        description=(
+            "Minimum RANSAC inliers to accept. 4 is not enough: a homography fits any 4 points "
+            "exactly, so there is no redundancy and the error is zero even if they are wrong."
+        ),
+    )
+    min_inlier_ratio: float = Field(
+        default=0.6,
+        gt=0,
+        le=1,
+        description=(
+            "Smallest share of the confident keypoints that must be RANSAC inliers to accept. "
+            "Below it too many keypoints contradict the fit, even if its inliers agree."
+        ),
+    )
     min_homography_det: PositiveFloat = Field(
         default=1e-12,
         description="Smallest |det| of the Frobenius-normalised homography; below is degenerate.",

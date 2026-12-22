@@ -144,9 +144,78 @@ def test_ransac_rejects_single_outlier() -> None:
 
 def test_is_reliable_thresholds() -> None:
     m = np.eye(3)
-    assert HomographyFit(m, 1.0, 10).is_reliable(CFG)
-    assert not HomographyFit(m, CFG.max_rms_error_m + 0.1, 10).is_reliable(CFG)
-    assert not HomographyFit(m, 0.1, CFG.min_inliers - 1).is_reliable(CFG)
+    assert HomographyFit(m, 1.0, 10, 10).is_reliable(CFG)
+    assert not HomographyFit(m, CFG.max_rms_error_m + 0.1, 10, 10).is_reliable(CFG)
+    assert not HomographyFit(m, 0.1, CFG.min_inliers - 1, CFG.min_inliers - 1).is_reliable(CFG)
+
+
+# Pitch keypoints on five different lines, so every subset used below is well conditioned.
+SPREAD = [0, 5, 13, 16, 24, 29]
+
+
+def test_exact_four_point_fit_is_not_reliable() -> None:
+    img = _image_points()
+    img[5] += np.array([60.0, -40.0])  # a wrong keypoint: four points still fit exactly
+    conf = np.zeros(32)
+    conf[[0, 5, 24, 29]] = 0.9
+    fit = fit_homography(img, conf, PITCH, CFG)
+    assert fit is not None
+    assert fit.n_inliers == 4
+    assert fit.rms_error_m < 1e-3  # the residual says nothing about the wrong point
+    assert not fit.is_reliable(CFG)
+
+
+def test_six_consistent_points_are_reliable() -> None:
+    fit = _fit_subset(SPREAD)
+    assert fit is not None
+    assert fit.n_inliers == fit.n_points == 6
+    assert fit.is_reliable(CFG)
+
+
+def test_half_of_the_points_as_inliers_is_not_reliable() -> None:
+    wrong = [2, 8, 11, 19, 22, 27]
+    img = _image_points()
+    rng = np.random.default_rng(0)
+    img[wrong] += rng.uniform(100.0, 400.0, (6, 2)) * rng.choice([-1.0, 1.0], (6, 2))
+    conf = np.zeros(32)
+    conf[SPREAD + wrong] = 0.9
+    fit = fit_homography(img, conf, PITCH, CFG)
+    assert fit is not None
+    assert fit.n_inliers == 6
+    assert not fit.is_reliable(CFG)
+    assert fit.n_points == 12
+
+
+def test_a_few_wrong_points_among_many_stay_reliable() -> None:
+    img = _image_points()
+    img[[3, 12, 20, 28]] += np.array([[200.0, 0.0], [0.0, 150.0], [-180.0, 90.0], [120.0, -160.0]])
+    fit = fit_homography(img, _all_conf(), PITCH, CFG)
+    assert fit is not None
+    assert fit.n_inliers == 28
+    assert fit.is_reliable(CFG)
+
+
+def test_inlier_ratio_threshold_is_inclusive() -> None:
+    m = np.eye(3)
+    assert HomographyFit(m, 0.1, n_inliers=6, n_points=10).is_reliable(CFG)
+    assert not HomographyFit(m, 0.1, n_inliers=6, n_points=11).is_reliable(CFG)
+    assert HomographyFit(m, 0.1, 6, 11).is_reliable(PitchConfig(min_inlier_ratio=0.5))
+
+
+def test_n_points_counts_only_confident_finite_points() -> None:
+    img = _image_points()
+    img[3] = np.nan
+    conf = _all_conf()
+    conf[[7, 8]] = CFG.keypoint_conf - 0.1
+    fit = fit_homography(img, conf, PITCH, CFG)
+    assert fit is not None
+    assert fit.n_points == 29
+
+
+@pytest.mark.parametrize(("n_inliers", "n_points"), [(7, 6), (-1, 6)])
+def test_fit_rejects_inconsistent_counts(n_inliers: int, n_points: int) -> None:
+    with pytest.raises(ValueError, match="n_inliers"):
+        HomographyFit(np.eye(3), 0.1, n_inliers=n_inliers, n_points=n_points)
 
 
 def test_project_empty_and_bad_shape() -> None:

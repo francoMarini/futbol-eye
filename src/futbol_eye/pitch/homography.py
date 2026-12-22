@@ -22,11 +22,26 @@ class HomographyFit:
     """A fitted homography with quality metrics; compares and hashes by identity (ndarray)."""
 
     matrix: FloatArray  # 3x3, image pixels -> pitch metres
-    rms_error_m: float
+    rms_error_m: float  # over the RANSAC inliers only
     n_inliers: int
+    n_points: int  # confident, finite keypoints given to RANSAC (inliers and outliers)
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.n_inliers <= self.n_points:
+            raise ValueError(
+                f"n_inliers must be in [0, n_points], got {self.n_inliers} of {self.n_points}"
+            )
 
     def is_reliable(self, cfg: PitchConfig) -> bool:
-        return self.rms_error_m <= cfg.max_rms_error_m and self.n_inliers >= cfg.min_inliers
+        """True when the fit is redundant, most confident keypoints agree and the rms is small.
+
+        The rms alone proves little: it covers the inliers only, and 4 points always fit exactly.
+        """
+        return (
+            self.n_inliers >= cfg.min_inliers
+            and self.n_inliers / self.n_points >= cfg.min_inlier_ratio
+            and self.rms_error_m <= cfg.max_rms_error_m
+        )
 
 
 def project(matrix: FloatArray, points: FloatArray) -> FloatArray:
@@ -69,7 +84,9 @@ def fit_homography(
     matrix, inliers = result
     residual = project(matrix, src[inliers]) - dst[inliers]
     rms = float(np.sqrt(np.mean(np.sum(residual**2, axis=1))))
-    return HomographyFit(matrix=matrix, rms_error_m=rms, n_inliers=int(inliers.sum()))
+    return HomographyFit(
+        matrix=matrix, rms_error_m=rms, n_inliers=int(inliers.sum()), n_points=int(keep.sum())
+    )
 
 
 def _is_degenerate(points: FloatArray, tol_m: float) -> bool:

@@ -54,8 +54,12 @@ pipeline:
     ransac_reproj_threshold_m: 1.0
     # Maximum RMS reprojection error to accept a homography, m.
     max_rms_error_m: 2.0
-    # Minimum RANSAC inliers to accept.
-    min_inliers: 4
+    # Minimum RANSAC inliers to accept. 4 is not enough: a homography fits any 4 points
+    # exactly, so there is no redundancy and the error is zero even if they are wrong.
+    min_inliers: 6
+    # Smallest share of the confident keypoints that must be RANSAC inliers to accept.
+    # Below it too many keypoints contradict the fit, even if its inliers agree.
+    min_inlier_ratio: 0.6
     # Seconds the last good homography is held when detection fails.
     hold_s: 0.5
     # One Euro filter min cutoff, Hz.

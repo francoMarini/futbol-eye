@@ -26,6 +26,8 @@ def test_defaults_match_spec() -> None:
     assert p.pitch.keypoint_conf == 0.5
     assert p.pitch.keypoint_box_conf == 0.25
     assert p.pitch.min_points == 4
+    assert p.pitch.min_inliers == 6
+    assert p.pitch.min_inlier_ratio == 0.6
     assert p.pitch.hold_s == 0.5
     assert p.pitch.min_homography_det == 1e-12
     assert p.pitch.collinearity_tol_m == 0.5
@@ -110,6 +112,16 @@ def test_keypoint_box_conf_bounds_are_inclusive() -> None:
 def test_rejects_min_inliers_below_min_points() -> None:
     with pytest.raises(ValidationError):
         PitchConfig(min_points=6, min_inliers=4)
+
+
+@pytest.mark.parametrize("value", [0.0, 1.1])
+def test_rejects_min_inlier_ratio_out_of_range(value: float) -> None:
+    with pytest.raises(ValidationError, match=r"min_inlier_ratio\n.*(greater|less) than"):
+        PitchConfig(min_inlier_ratio=value)
+
+
+def test_min_inlier_ratio_accepts_one() -> None:
+    assert PitchConfig(min_inlier_ratio=1.0).min_inlier_ratio == 1.0
 
 
 def test_rejects_unknown_field() -> None:
