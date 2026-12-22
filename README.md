@@ -75,7 +75,7 @@ Two choices shape the code:
   with an environment variable or a YAML file.
 
 The reasons behind these and other choices, with the options that were rejected, are in the
-[design decisions](docs/adr/).
+[design decisions](docs/adr/README.md).
 
 ## Quickstart
 
