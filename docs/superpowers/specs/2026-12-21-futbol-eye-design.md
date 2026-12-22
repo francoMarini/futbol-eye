@@ -272,13 +272,15 @@ values below are initial defaults.
   clustered and have no team.
 - **Recovered referees:** the detector reads some referees mostly as players. After team fitting, a
   player track becomes a referee when both hold:
-  - its most voted kit colour is neither team's and covers at least half of its crops;
+  - its most voted kit colour is neither team's and covers at least half of its usable
+    crops (an empty crop has no colour and does not count);
   - at least 5% of its frames were read as referee, or a majority-referee track seen for at least
     1 s has the same most voted kit colour.
   - Nothing changes when a team's kit colour is unknown or both teams have the same one. A tie
     between kit colours counts as no colour. Goalkeeper tracks never change.
-  - A recovered referee is a referee in every output. The clusters, the kit vote and the
-    goalkeepers' teams are decided before, so the other tracks keep their team.
+  - A recovered referee is a referee in every output. The clusters and the kit vote are
+    decided before, so the other players keep their team. Goalkeepers are assigned after, from
+    the centroids of the remaining players.
   - This is a heuristic tuned on six clips. Known failure: a goalkeeper read as a player, in the
     referee's colour, becomes a referee.
 - **Kit colour:** each team gets a named kit colour (black, white, red, orange, yellow, green,

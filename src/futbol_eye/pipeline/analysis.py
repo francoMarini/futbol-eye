@@ -162,12 +162,14 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     """Decide the role and the team of every track.
 
     The role is the track's majority role, except for players that `find_referees` recovers as
-    referees. That happens last, so it changes neither the clusters nor the goalkeepers' teams.
+    referees. That happens after the clustering and the kit vote, which it does not change, and
+    before the goalkeepers' teams: like any referee, they count for no team there.
 
     Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
     players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
-    lacks a reliable pitch position. When no player gets a team (no players, or no usable
-    crops), goalkeepers get team 0, like every track of a degenerate clustering.
+    lacks a reliable pitch position. When no player has a team (no players, no usable crops, or
+    all recovered as referees), goalkeepers get team 0, like every track of a degenerate
+    clustering.
     Kit colours come from the players' crops alone; a team without a usable crop has none.
     """
     votes = role_votes(scan)
@@ -191,6 +193,8 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     )
     teams = clusterer.fit_predict_tracks(crops)
     kits = team_kit_colors(crops, teams, cfg.teams)
+    recovered = find_referees(votes, all_crops, kits, fps, cfg.teams)
+    teams = {tid: team for tid, team in teams.items() if tid not in recovered}
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
     if keepers and not teams:
         # No player team to join (Review Focus 3): every track gets team 0.
@@ -203,12 +207,7 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
             gk_m = _mean_positions(scan, series, keepers, pitch=False)
             pl_m = _mean_positions(scan, series, teamed, pitch=False)
         teams.update(assign_goalkeepers(gk_m, pl_m, teams))
-    recovered = find_referees(votes, all_crops, kits, fps, cfg.teams)
-    return TeamFit(
-        roles=roles | dict.fromkeys(recovered, Role.REFEREE),
-        teams={tid: team for tid, team in teams.items() if tid not in recovered},
-        kits=kits,
-    )
+    return TeamFit(roles=roles | dict.fromkeys(recovered, Role.REFEREE), teams=teams, kits=kits)
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:

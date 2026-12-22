@@ -90,6 +90,15 @@ def test_majority_referee_must_be_seen_for_a_second(
     assert _find([RED] * 5, {P: 100}, referee=([RED] * 5, frames), fps=fps) == found
 
 
+@pytest.mark.parametrize(("player_frames", "found"), [(10, {TRACK}), (9, set())])
+def test_every_frame_of_a_majority_referee_counts_for_the_second(
+    player_frames: int, found: set[int]
+) -> None:
+    votes = {TRACK: Counter({P: 100}), REFEREE: Counter({R: 15, P: player_frames})}
+    crops = {TRACK: [RED] * 5, REFEREE: [RED] * 5}
+    assert find_referees(votes, crops, KITS, FPS, CFG) == found
+
+
 def test_recovered_referee_does_not_recover_others() -> None:
     votes = {1: Counter({P: 90, R: 10}), 2: Counter({P: 100})}
     assert find_referees(votes, {1: [RED] * 5, 2: [RED] * 5}, KITS, FPS, CFG) == {1}

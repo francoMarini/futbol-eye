@@ -35,9 +35,10 @@ involve them: the team clusterer is unsupervised and trains on nothing.
   players the goalkeeper stays unassigned.
 - A track's role is the majority of the detector's per-frame roles. The detector reads some
   referees mostly as players, so after team fitting a player track becomes a referee when its
-  most voted kit colour is neither team's, in at least `referee_kit_min_share` of its crops, and
-  either at least `referee_min_vote_share` of its frames were read as referee, or a
-  majority-referee track seen for `referee_min_seen_s` has the same kit colour. Neither sign is
+  most voted kit colour is neither team's, in at least `referee_kit_min_share` of its usable
+  (not empty) crops, and either at least `referee_min_vote_share` of its frames were read as
+  referee, or a majority-referee track seen for `referee_min_seen_s` has the same kit colour.
+  Goalkeepers are assigned after that, so a recovered referee counts for no team. Neither sign is
   enough alone: goalkeepers and shaded players also have odd kit colours, and players are at
   times read as referees. Nothing changes unless both kit colours are known and differ.
 

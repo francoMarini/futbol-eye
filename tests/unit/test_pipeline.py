@@ -23,6 +23,7 @@ from futbol_eye.domain.types import Detections, FloatArray, HomographyStatus, Ro
 from futbol_eye.pipeline import (
     ClipResult,
     PipelineComponents,
+    analysis,
     analyze_clip,
     outputs,
     pitch_model,
@@ -376,6 +377,53 @@ def test_recovered_referee_is_a_referee_in_every_output(
     # The fake ffmpeg stores raw frames: the left edge of the box is in the referee colour.
     raw = np.fromfile(result.annotated, dtype=np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
     assert (raw[0, 45, 70] == RenderConfig().referee_color_bgr).all()
+
+
+# Standing still, with the goalkeeper nearer to the red players and the referee behind them.
+STILL = (
+    Person(1, Role.PLAYER, RED, 20, 50, vx=0.0),
+    Person(2, Role.PLAYER, RED, 30, 20, vx=0.0),
+    Person(3, Role.PLAYER, BLUE, 100, 50, vx=0.0),
+    Person(4, Role.PLAYER, BLUE, 110, 20, vx=0.0),
+    Person(5, Role.GOALKEEPER, YELLOW, 50, 35, vx=0.0),
+    Person(6, Role.REFEREE, BLACK, 0, 35, vx=0.0),
+)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+@pytest.mark.parametrize("pitch", [True, False])
+def test_recovered_referee_counts_for_no_team_like_a_majority_referee(
+    tmp_path: Path, pitch: bool
+) -> None:
+    clip = _write_clip(tmp_path / "still.avi", people=STILL)
+    misread = [replace(p, role=Role.PLAYER) if p.track_id == 6 else p for p in STILL]
+    trackers = {
+        "majority": FakeTracker(_tracks_script(STILL)),
+        "recovered": _with_referee_votes(misread, 6, every=5),
+    }
+    heatmaps: dict[str, bytes] = {}
+    for name, tracker in trackers.items():
+        components = _components(tracker=tracker)
+        if not pitch:
+            components = replace(components, keypoints=None)
+        result = _run(tmp_path, components, clip=clip)
+        teams = {t.track_id: t.team for t in _stats(result).tracks}
+        assert set(teams) == {1, 2, 3, 4, 5}, name
+        assert teams[1] == teams[2] == teams[5] != teams[3] == teams[4], name
+        if result.heatmap is not None:
+            heatmaps[name] = result.heatmap.read_bytes()
+    assert len(heatmaps) == (2 if pitch else 0)
+    # The heatmaps are drawn from the teams alone, without looking at the roles.
+    assert heatmaps.get("recovered") == heatmaps.get("majority")
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_goalkeeper_gets_team_zero_when_every_player_is_recovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(analysis, "find_referees", lambda *_: {1, 2, 3, 4})
+    result = _run(tmp_path, _components(people=STILL))
+    assert [(t.track_id, t.team) for t in _stats(result).tracks] == [(5, 0)]
 
 
 @pytest.mark.usefixtures("fake_ffmpeg")

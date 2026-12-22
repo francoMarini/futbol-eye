@@ -44,9 +44,9 @@ def find_referees(
     """Tracks that are players by majority but most likely show a referee.
 
     `votes` counts the frames of each track by role. Such a track wears neither team's kit
-    colour, in at least `referee_kit_min_share` of its crops, and either was read as a referee in
-    at least `referee_min_vote_share` of its frames, or wears the kit colour of a track that is a
-    referee by majority and was seen for `referee_min_seen_s`.
+    colour, in at least `referee_kit_min_share` of its usable (not empty) crops, and either was
+    read as a referee in at least `referee_min_vote_share` of its frames, or wears the kit colour
+    of a track that is a referee by majority and was seen for `referee_min_seen_s`.
 
     Empty when a team's kit colour is unknown or teams share one: no shirt is then known to be
     odd. A heuristic: a goalkeeper read as a player, in the referees' colour, is taken for one.

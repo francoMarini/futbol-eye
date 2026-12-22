@@ -111,8 +111,9 @@ class TeamsConfig(_Frozen):
         gt=0,
         le=1,
         description=(
-            "Smallest share of a player track's crops in one colour that is neither team's kit "
-            "for the track to be taken for a referee. Tuned on six broadcast clips."
+            "Smallest share of a player track's usable (not empty) crops in one colour that is "
+            "neither team's kit for the track to be taken for a referee. Tuned on six broadcast "
+            "clips."
         ),
     )
     referee_min_vote_share: float = Field(
