@@ -28,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
       # Fails before the long image build. The tag without its "v" must be exactly the version in
-      # pyproject.toml, so a pre-release is spelled the same in both (v1.0.0-rc1, "1.0.0-rc1").
+      # pyproject.toml, which a unit test keeps in the form X.Y.Z: there are no pre-releases.
       - name: Check the tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
@@ -51,8 +51,9 @@ jobs:
       - name: Push version and latest tags
         run: |
           tags=("$GITHUB_REF_NAME")
-          # latest follows the highest vX.Y.Z tag: not a pre-release such as v1.0.0-rc1, not a
-          # fix for an older version, and never train-v* or demo-clips-v*.
+          # latest follows the highest vX.Y.Z tag, so a re-run for an older version, or an older
+          # version tagged late, does not move it. A higher tag pushed by mistake fails the check
+          # above but still counts here: it holds latest back until it is deleted.
           highest=$(git tag --list 'v*' --sort=version:refname |
             grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1)
           if [[ $GITHUB_REF_NAME == "$highest" ]]; then
