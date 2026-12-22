@@ -27,7 +27,7 @@ disk, and can read or delete any job whose id they know.
     answered with 404 before it reaches the store;
   - artifacts are served from a fixed allow-list of names and only for succeeded jobs, so
     user input never becomes a file path;
-  - errors are `application/problem+json` without internals or tracebacks.
+  - errors are `application/problem+json` without internals, tracebacks or server paths.
 - A public deployment would need, at least:
   - API keys or another authentication scheme, with per-user job ownership;
   - rate limiting and per-client quotas;
@@ -39,3 +39,10 @@ disk, and can read or delete any job whose id they know.
 The service is simple to run and to test, with nothing to configure for local use. It is not
 safe to expose as is: operators must keep it on a trusted network. Moving to a public
 deployment is a new decision and needs the items above.
+
+## Known limitations
+
+- Variable frame rate (VFR) input is not detected. The upload checks and the pipeline read the
+  container's nominal fps and assume a constant frame rate, so on a VFR clip the clip duration,
+  the frame timestamps and every speed or distance derived from them can be off. A check with
+  `ffprobe` that rejects or flags VFR input is planned for M6.
