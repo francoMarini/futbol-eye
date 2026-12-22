@@ -49,6 +49,19 @@ class BallCandidates:
         return len(self.xy)
 
 
+@dataclass(frozen=True, eq=False)
+class BallPath:
+    """The chosen ball of each frame.
+
+    `image_xy` (T, 2) is NaN without a ball. `restarts[i]` True means that the path broke and
+    started again at the ball of frame i. The start of a shot is not a restart.
+    Instances hold ndarrays, so they compare and hash by identity.
+    """
+
+    image_xy: FloatArray
+    restarts: NDArray[np.bool_]
+
+
 def ball_candidates(dets: Detections) -> BallCandidates:
     """The centre and confidence of every ball box in `dets`.
 
@@ -67,8 +80,8 @@ def choose_ball_path(
     frame_diag: float,
     cfg: BallConfig,
     breaks: NDArray[np.bool_] | None = None,
-) -> FloatArray:
-    """Ball centre per frame, shape (T, 2): at most one candidate each, NaN without a ball.
+) -> BallPath:
+    """The best-scoring ball path, with at most one candidate per frame.
 
     With dt = 1 / fps, a path scores `(confidence - neutral_confidence) * dt` for each candidate
     on it. A link between two consecutive candidates costs `speed_cost * dt` for each unit of
@@ -87,16 +100,18 @@ def choose_ball_path(
         raise ValueError(f"frame_diag must be positive, got {frame_diag}")
     n = len(frames)
     starts = [0, *np.flatnonzero(cut_mask(breaks, n)).tolist(), n]
-    path = np.full((n, XY_DIMS), np.nan)
+    image_xy = np.full((n, XY_DIMS), np.nan)
+    restarts = np.zeros(n, dtype=np.bool_)
     for start, stop in itertools.pairwise(starts):
         if stop > start:
-            path[start:stop] = _solve_shot(frames[start:stop], fps, frame_diag, cfg)
-    return path
+            shot = _solve_shot(frames[start:stop], fps, frame_diag, cfg)
+            image_xy[start:stop], restarts[start:stop] = shot.image_xy, shot.restarts
+    return BallPath(image_xy=image_xy, restarts=restarts)
 
 
 def _solve_shot(
     frames: Sequence[BallCandidates], fps: float, frame_diag: float, cfg: BallConfig
-) -> FloatArray:
+) -> BallPath:
     """`choose_ball_path` for one shot. Nodes are the candidates of all frames, in frame order."""
     dt = 1.0 / fps
     max_speed = cfg.max_link_speed_diag_per_s * (1.0 + _SPEED_RTOL)
@@ -109,6 +124,7 @@ def _solve_shot(
 
     score = np.zeros(len(xy))  # best score of a path that ends at each node
     previous = np.full(len(xy), _NO_NODE)
+    restarted = np.zeros(len(xy), dtype=np.bool_)  # reached from `previous` without a link
     best_score, best_node = 0.0, _NO_NODE  # best path that ends before the current frame
     for t in range(len(frames)):
         start, stop = first[t], first[t + 1]
@@ -118,6 +134,7 @@ def _solve_shot(
         if best_score > cfg.restart_cost_s:
             reach, came_from = best_score - cfg.restart_cost_s, best_node
         score[start:stop], previous[start:stop] = reach, came_from
+        restarted[start:stop] = came_from != _NO_NODE
 
         # Linkable nodes, newest first, so that argmax prefers the shortest of equal links.
         linkable = np.arange(first[max(0, t - max_frames)], start)[::-1]
@@ -134,15 +151,17 @@ def _solve_shot(
             better = linked > reach
             score[start:stop][better] = linked[better]
             previous[start:stop][better] = linkable[choice[better]]
+            restarted[start:stop][better] = False
 
         score[start:stop] += gain[start:stop]
         top = start + int(score[start:stop].argmax())
         if score[top] > best_score:
             best_score, best_node = float(score[top]), top
 
-    path = np.full((len(frames), XY_DIMS), np.nan)
+    image_xy = np.full((len(frames), XY_DIMS), np.nan)
+    restarts = np.zeros(len(frames), dtype=np.bool_)
     node = best_node
     while node != _NO_NODE:
-        path[frame_of[node]] = xy[node]
+        image_xy[frame_of[node]], restarts[frame_of[node]] = xy[node], restarted[node]
         node = int(previous[node])
-    return path
+    return BallPath(image_xy=image_xy, restarts=restarts)

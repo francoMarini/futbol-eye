@@ -80,7 +80,8 @@ def interpolate_gaps(
 
     `breaks[i]` True means a scene cut between frames i-1 and i (the kinematics convention).
     A gap whose span, from the last observed frame before it to the first observed frame after
-    it, contains a cut is never filled: the two endpoints belong to different shots.
+    it, contains a cut is never filled: the two endpoints belong to different shots. Callers may
+    mark any other place where the ball did not move from one point to the next in the same way.
     """
     check_fps(fps)
     n = len(track)

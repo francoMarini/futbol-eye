@@ -130,6 +130,21 @@ def test_ground_projection_without_usable_matrix_is_nan(matrix: FloatArray | Non
     assert empty.shape == (0, 2)
 
 
+def test_gap_is_filled_inside_a_chain_but_not_across_a_restart() -> None:
+    # Three frames without a ball inside the first chain, then three where the path restarts.
+    here, there = [(10.0, 20.0, 0.6)], [(150.0, 90.0, 0.6)]
+    seen = [here] * 10 + [[]] * 3 + [here] * 10 + [[]] * 3 + [there] * 10
+    records = tuple(_record(HomographyStatus.RELIABLE, [], [], ball=b) for b in seen)
+    scan = Scan(records=records, frame_size=SIZE)
+    track = recover_ball(scan, 25.0, PipelineConfig())
+    assert np.flatnonzero(track.interpolated).tolist() == [10, 11, 12]
+    missing = np.isnan(track.image_xy).all(axis=1)
+    assert np.flatnonzero(missing).tolist() == [23, 24, 25]
+    assert np.isnan(track.pitch_xy[23:26]).all()
+    np.testing.assert_allclose(track.image_xy[26:], [there[0][:2]] * 10)
+    assert not scan.breaks.any()
+
+
 @pytest.mark.parametrize("status", [HomographyStatus.RELIABLE, HomographyStatus.LOST])
 def test_ball_is_the_path_and_its_pitch_position_is_the_chosen_candidate(
     status: HomographyStatus,

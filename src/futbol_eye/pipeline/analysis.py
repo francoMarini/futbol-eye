@@ -184,25 +184,30 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:
-    """Most plausible ball path of each shot, short gaps filled, never across a cut.
+    """Most plausible ball path of each shot, short gaps filled.
+
+    A gap is filled only inside one chain of the path: never across a scene cut, nor where the
+    path broke and started again elsewhere.
 
     The pitch position is that of the chosen candidate, NaN without a homography.
     """
     records, breaks = scan.records, scan.breaks
-    image = choose_ball_path(
+    path = choose_ball_path(
         [r.ball_candidates for r in records], fps, math.hypot(*scan.frame_size), cfg.ball, breaks
     )
     margin = cfg.pitch.horizon_margin_rel
     pitch = np.concatenate(
         [
             project_on_ground(r.homography, xy[None, :], scan.frame_size, margin)
-            for r, xy in zip(records, image, strict=True)
+            for r, xy in zip(records, path.image_xy, strict=True)
         ]
     )
     chosen = BallTrack(
-        image_xy=image, pitch_xy=pitch, interpolated=np.zeros(len(records), dtype=np.bool_)
+        image_xy=path.image_xy,
+        pitch_xy=pitch,
+        interpolated=np.zeros(len(records), dtype=np.bool_),
     )
-    return interpolate_gaps(chosen, fps, cfg.ball, breaks)
+    return interpolate_gaps(chosen, fps, cfg.ball, breaks | path.restarts)
 
 
 def _possession(

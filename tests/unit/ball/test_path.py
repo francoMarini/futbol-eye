@@ -33,7 +33,7 @@ def _path(
 ) -> FloatArray:
     breaks = np.zeros(len(frames), dtype=np.bool_)
     breaks[list(cuts)] = True
-    return choose_ball_path(frames, fps, DIAG, cfg, breaks)
+    return choose_ball_path(frames, fps, DIAG, cfg, breaks).image_xy
 
 
 def _seen(path: FloatArray) -> list[int]:
@@ -163,6 +163,20 @@ def test_shortest_of_equal_links_wins() -> None:
     assert _seen(_path(frames, cfg=cfg)) == [1, 2]
 
 
+def test_restart_is_reported_where_the_new_chain_starts() -> None:
+    here, there = _frame((100.0, 100.0, 0.6)), _frame((800.0, 500.0, 0.6))
+    frames = [_frame(), *[here] * 10, *[_frame()] * 3, *[there] * 10, *[here] * 10]
+    breaks = np.zeros(len(frames), dtype=np.bool_)
+    breaks[24] = True  # the last jump is a scene cut, not a restart
+    path = choose_ball_path(frames, FPS, DIAG, CFG, breaks)
+    assert np.flatnonzero(path.restarts).tolist() == [14]
+
+
+def test_smooth_path_with_a_gap_has_no_restart() -> None:
+    frames = [_frame((100.0 + 3 * i, 200.0, 0.6)) if i % 5 else _frame() for i in range(30)]
+    assert not choose_ball_path(frames, FPS, DIAG, CFG).restarts.any()
+
+
 def test_first_chain_is_free() -> None:
     np.testing.assert_allclose(_path([_frame((10.0, 20.0, 0.3))]), [[10.0, 20.0]])
 
@@ -219,7 +233,7 @@ def test_clip_without_candidates_has_no_ball(n: int) -> None:
 
 def test_breaks_are_optional_and_must_match_the_clip() -> None:
     frames = [_frame((10.0, 20.0, 0.5))]
-    np.testing.assert_allclose(choose_ball_path(frames, FPS, DIAG, CFG), [[10.0, 20.0]])
+    np.testing.assert_allclose(choose_ball_path(frames, FPS, DIAG, CFG).image_xy, [[10.0, 20.0]])
     with pytest.raises(ValueError, match="breaks"):
         choose_ball_path(frames, FPS, DIAG, CFG, np.zeros(2, dtype=np.bool_))
 
@@ -248,7 +262,7 @@ def test_real_candidates_stay_on_the_ball_instead_of_bright_shoes() -> None:
         for f in data["frames"]
     ]
     diag = float(np.hypot(*data["frame_size"]))
-    path = choose_ball_path(frames, data["fps"], diag, CFG)
+    path = choose_ball_path(frames, data["fps"], diag, CFG).image_xy
 
     # Frames 106 to 139: the ball rolls slowly from x = 727 to 675 and back to 682.
     # Frames 100 to 105 are left out because the path is not on the ball yet: it sits on another

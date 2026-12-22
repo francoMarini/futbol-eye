@@ -291,7 +291,8 @@ values below are initial defaults.
   - It works in image space, with or without the pitch model. No link crosses a scene cut.
 - **Pitch position:** the chosen candidate, projected when there is a homography.
 - **Gaps:** gaps of up to ~1 s are interpolated linearly in image space and in pitch space when
-  available. Longer gaps stay empty.
+  available. Longer gaps stay empty, and so do gaps across a scene cut or across a place where
+  the path breaks and starts again elsewhere.
 - **Marking:** interpolated points are flagged `interpolated: true` in outputs, and the
   ball marker is dimmer on them.
 

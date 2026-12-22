@@ -467,7 +467,8 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   - `def ball_candidates(dets: Detections) -> BallCandidates` (centre and confidence of every
     ball box).
   - `def choose_ball_path(frames: Sequence[BallCandidates], fps, frame_diag, cfg, breaks) ->
-    FloatArray` (at most one candidate per frame: the best-scoring path over each shot).
+    BallPath` (at most one candidate per frame: the best-scoring path over each shot, and the
+    frames where it starts again elsewhere).
   - `def interpolate_gaps(track: BallTrack, fps: float, cfg: BallConfig) -> BallTrack`.
 
 - [ ] **Step 1: Write failing tests:**
