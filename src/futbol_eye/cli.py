@@ -1,4 +1,4 @@
-"""Command line interface: version, clip analysis (analyze) and the training commands.
+"""Command line interface: version, analyze, render-demo, the service and training commands.
 
 The training commands are train, evaluate and publish.
 """
@@ -6,7 +6,7 @@ The training commands are train, evaluate and publish.
 import os
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
 
@@ -22,6 +22,9 @@ from futbol_eye.training.metrics import (
     write_metrics_json,
 )
 from futbol_eye.training.model_card import render_model_card
+
+if TYPE_CHECKING:
+    from futbol_eye.pipeline.types import PipelineComponents
 
 app = typer.Typer(help="FutbolEye: football broadcast clip analysis.", no_args_is_help=True)
 
@@ -211,6 +214,17 @@ def publish(  # noqa: PLR0913, PLR0917 - one CLI option per parameter
     typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")
 
 
+def _build_components(settings: Settings) -> "PipelineComponents":
+    from futbol_eye import components  # noqa: PLC0415 - lazy: ml extra
+
+    try:
+        return components.build_components(settings)
+    except ModuleNotFoundError as exc:
+        _fail(f"{exc}. {ML_EXTRA_HINT}")
+    except ValueError as exc:  # model resolution or an incompatible model file
+        _fail(str(exc))
+
+
 @app.command()
 def analyze(
     video: Annotated[Path, typer.Argument(help="Broadcast clip to analyse.")],
@@ -232,7 +246,7 @@ def analyze(
     if out.exists() and not out.is_dir():
         _fail(f"--out exists and is not a directory: {out}")
 
-    from futbol_eye import components, pipeline  # noqa: PLC0415 - lazy: ml extra
+    from futbol_eye import pipeline  # noqa: PLC0415 - lazy: ml extra
     from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
     from futbol_eye.io.frame_rate import (  # noqa: PLC0415 - lazy: video backend
         FfprobeMissingError,
@@ -245,12 +259,7 @@ def analyze(
         check_constant_frame_rate(video, probe(video).fps, settings.video)
     except (InvalidVideoError, FfprobeMissingError) as exc:
         _fail(str(exc))
-    try:
-        built = components.build_components(settings)
-    except ModuleNotFoundError as exc:
-        _fail(f"{exc}. {ML_EXTRA_HINT}")
-    except ValueError as exc:  # model resolution or an incompatible model file
-        _fail(str(exc))
+    built = _build_components(settings)
     out.mkdir(parents=True, exist_ok=True)
     try:
         result = pipeline.analyze_clip(video, out, built, settings.pipeline)
@@ -264,8 +273,58 @@ def analyze(
         typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")
 
 
+@app.command()
+def render_demo(
+    out: Annotated[Path, typer.Option("--out", help="Folder of the static demo.")],
+    sources: Annotated[
+        Path, typer.Option("--sources", help="Folder with one <slug>.webm per clip.")
+    ],
+    catalog: Annotated[Path, typer.Option("--catalog", help="Clip catalogue (YAML).")] = Path(
+        "demo/clips.yaml"
+    ),
+) -> None:
+    """Cut and analyse every clip of the catalogue, then write manifest.json and demo.gif.
+
+    Every source must be present; all clips are cut and checked before any model is loaded. The
+    manifest is written last, so it exists only when every clip succeeded.
+    """
+    out = out.resolve()
+    if out.exists() and not out.is_dir():
+        _fail(f"--out exists and is not a directory: {out}")
+
+    import yaml  # noqa: PLC0415 - lazy: render-demo only
+
+    from futbol_eye.demo.catalog import load_catalog  # noqa: PLC0415 - lazy: render-demo only
+    from futbol_eye.demo.render import DemoRenderError  # noqa: PLC0415 - lazy: video backend
+    from futbol_eye.demo.render import render_demo as render  # noqa: PLC0415 - lazy: video backend
+    from futbol_eye.io.frame_rate import FfprobeMissingError  # noqa: PLC0415 - lazy: video backend
+
+    try:
+        clips = load_catalog(catalog)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        _fail(f"cannot load the catalogue {catalog}: {exc}")
+    settings = _service_settings()
+
+    def report(slug: str, seconds: float) -> None:
+        typer.echo(f"{slug}: processing time: {seconds:.1f} s")
+
+    try:
+        written = render(
+            clips,
+            sources.resolve(),
+            out,
+            lambda: _build_components(settings),
+            settings,
+            report,
+        )
+    except (DemoRenderError, FfprobeMissingError) as exc:
+        _fail(str(exc))
+    for path in written:
+        typer.echo(str(path))
+
+
 def _service_settings() -> Settings:
-    """Load the settings for a service command; a bad FUTBOL_EYE_* value exits 2."""
+    """Load the settings; a bad FUTBOL_EYE_* value exits 2."""
     from pydantic import ValidationError  # noqa: PLC0415 - lazy: service only
 
     from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment

@@ -50,7 +50,10 @@ _CATALOG = TypeAdapter(list[DemoClip])
 
 def load_catalog(path: Path) -> list[DemoClip]:
     """Read and validate the clip catalogue, a YAML list with a unique slug per clip."""
-    clips = _CATALOG.validate_python(yaml.safe_load(path.read_text(encoding="utf-8")))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if data is None or data == []:
+        raise ValueError(f"{path}: the clip catalogue is empty")
+    clips = _CATALOG.validate_python(data)
     duplicates = [slug for slug, count in Counter(clip.slug for clip in clips).items() if count > 1]
     if duplicates:
         raise ValueError(f"{path}: duplicate clip slug: {', '.join(duplicates)}")

@@ -117,7 +117,15 @@ def test_slugs_are_unique(tmp_path: Path) -> None:
         load_catalog(path)
 
 
-@pytest.mark.parametrize("text", ["", "clips: []\n"])
+@pytest.mark.parametrize("text", ["", "[]\n"])
+def test_an_empty_catalogue_is_rejected(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "clips.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="catalogue is empty"):
+        load_catalog(path)
+
+
+@pytest.mark.parametrize("text", ["clips: []\n"])
 def test_a_file_that_is_not_a_list_is_rejected(tmp_path: Path, text: str) -> None:
     path = tmp_path / "clips.yaml"
     path.write_text(text, encoding="utf-8")
