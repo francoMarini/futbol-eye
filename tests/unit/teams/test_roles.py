@@ -159,6 +159,13 @@ def test_clear_shirt_colour_decides_the_team(colors: dict[KitColor, int], team: 
     assert clustered == {TRACK: 1, 7: 0}
 
 
+@pytest.mark.parametrize(("share", "team"), [(0.6, 0), (0.61, 1)])
+def test_share_needed_to_decide_the_team_is_configurable(share: float, team: int) -> None:
+    cfg = TeamsConfig(team_kit_min_share=share)
+    colors = {TRACK: Counter({BLUE: 6, WHITE: 4})}
+    assert teams_from_kits({TRACK: 1}, colors, KITS, cfg) == {TRACK: team}
+
+
 def test_shirt_colour_gives_no_team_to_a_track_that_was_not_clustered() -> None:
     assert teams_from_kits({}, {TRACK: Counter([BLUE])}, KITS, CFG) == {}
 

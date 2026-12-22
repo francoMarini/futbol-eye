@@ -16,7 +16,8 @@ _N_JOBS_WARNING = r"n_jobs value .* overridden to 1 by setting random_state"
 class UmapReducer(Reducer):
     """`Reducer` backed by umap-learn.
 
-    A fixed `random_state` makes the fit deterministic; umap then runs single-threaded.
+    A fixed `random_state` makes the fit repeatable on one machine, not from one machine to
+    another; umap then runs single-threaded.
 
     UMAP cannot build a meaningful embedding from very few rows: its spectral initialisation
     needs more than `n_components + 1` samples and its kNN graph needs `n_neighbors < N`.

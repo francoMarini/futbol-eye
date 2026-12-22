@@ -147,8 +147,8 @@ class TeamsConfig(_Frozen):
         le=1,
         description=(
             "Smallest share of a player track's boxes with a colour in one team's kit for the "
-            "track to belong to that team, whatever the clustering says. Tuned on six broadcast "
-            "clips."
+            "track to belong to that team, whatever the clustering says. The kit must also be "
+            "the most common colour of those boxes. Tuned on six broadcast clips."
         ),
     )
     referee_kit_min_share: float = Field(

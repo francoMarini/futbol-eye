@@ -312,7 +312,8 @@ values below are initial defaults.
   blue or purple).
   - Every torso crop of an outfield player votes with the median colour of its centre, mapped to
     the nearest name in HSV. The edge of the crop is left out: it holds grass and the head.
-  - The most voted name wins. Goalkeepers do not vote. Team numbers do not depend on it.
+  - The most voted name wins. Goalkeepers do not vote. Which team is
+    number 0 or 1 does not depend on it.
 - **Tests:** an injected fake embedder makes CI deterministic and avoids the ~800 MB SigLIP
   download in unit tests.
 
