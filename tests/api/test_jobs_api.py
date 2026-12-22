@@ -172,6 +172,17 @@ def test_post_unterminated_multipart_422(env: Env, video_bytes: bytes) -> None:
     assert not list(env.settings.storage.root.iterdir())
 
 
+def test_post_body_without_any_boundary_422(env: Env) -> None:
+    response = env.client.post(
+        "/v1/jobs",
+        content=b"no boundary in here",
+        headers={"content-type": "multipart/form-data; boundary=x"},
+    )
+    body = _assert_problem(response, 422)
+    assert body["title"] == "Malformed upload"
+    assert "could not be parsed" in str(body["detail"])
+
+
 def test_post_multipart_without_boundary_422(env: Env) -> None:
     response = env.client.post(
         "/v1/jobs", content=b"", headers={"content-type": "multipart/form-data"}
