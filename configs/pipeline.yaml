@@ -9,14 +9,14 @@ pipeline:
   tracking:
     # ByteTrack: confidence above which a detection is 'high'.
     high_conf_det_threshold: 0.6
-    # ByteTrack: minimum confidence of a 'low' detection.
-    low_conf_det_threshold: 0.1
     # ByteTrack: confidence needed to start a new track.
     track_activation_threshold: 0.7
     # Seconds a lost track is kept before removal.
     lost_track_buffer_s: 1.0
     # ByteTrack: minimum IoU to associate a detection.
     minimum_iou_threshold: 0.1
+    # Frames a new track must be matched before it gets an id.
+    minimum_consecutive_frames: 2
   teams:
     # Number of KMeans clusters (teams).
     n_teams: 2
@@ -48,6 +48,8 @@ pipeline:
     min_points: 4
     # Minimum keypoint confidence.
     keypoint_conf: 0.5
+    # Minimum pitch pose instance (box) confidence (Ultralytics' predict default).
+    keypoint_box_conf: 0.25
     # RANSAC reprojection threshold in pitch metres.
     ransac_reproj_threshold_m: 1.0
     # Maximum RMS reprojection error to accept a homography, m.

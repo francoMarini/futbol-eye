@@ -28,6 +28,8 @@ BgrColor = tuple[Channel, Channel, Channel]
 # User-writable default; the container stack overrides it with /data and /models via env.
 _CACHE_ROOT = Path.home() / ".cache" / "futbol-eye"
 
+DetectorSource = Literal["hub", "coco"]
+
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -45,9 +47,6 @@ class TrackingConfig(_Frozen):
         le=1,
         description="ByteTrack: confidence above which a detection is 'high'.",
     )
-    low_conf_det_threshold: float = Field(
-        default=0.1, ge=0, le=1, description="ByteTrack: minimum confidence of a 'low' detection."
-    )
     track_activation_threshold: float = Field(
         default=0.7, ge=0, le=1, description="ByteTrack: confidence needed to start a new track."
     )
@@ -57,12 +56,10 @@ class TrackingConfig(_Frozen):
     minimum_iou_threshold: float = Field(
         default=0.1, ge=0, le=1, description="ByteTrack: minimum IoU to associate a detection."
     )
-
-    @model_validator(mode="after")
-    def _low_not_above_high(self) -> Self:
-        if self.low_conf_det_threshold > self.high_conf_det_threshold:
-            raise ValueError("low_conf_det_threshold must be <= high_conf_det_threshold")
-        return self
+    minimum_consecutive_frames: PositiveInt = Field(
+        default=2,
+        description="Frames a new track must be matched before it gets an id.",
+    )
 
 
 class TeamsConfig(_Frozen):
@@ -125,6 +122,12 @@ class PitchConfig(_Frozen):
         ge=0,
         le=1,
         description="Minimum keypoint confidence.",
+    )
+    keypoint_box_conf: float = Field(
+        default=0.25,
+        ge=0,
+        le=1,
+        description="Minimum pitch pose instance (box) confidence (Ultralytics' predict default).",
     )
     ransac_reproj_threshold_m: PositiveFloat = Field(
         default=1.0, description="RANSAC reprojection threshold in pitch metres."
@@ -253,11 +256,12 @@ class PipelineConfig(_Frozen):
 
     @model_validator(mode="after")
     def _detector_feeds_low_band(self) -> Self:
-        # ByteTrack's second association pass needs detections in the low-confidence band.
-        if self.detection.conf > self.tracking.low_conf_det_threshold:
+        # trackers 2.7.1 treats every detection below high_conf_det_threshold as "low" (no lower
+        # bound), so the detector floor must sit strictly under it.
+        if self.detection.conf >= self.tracking.high_conf_det_threshold:
             raise ValueError(
-                "detection.conf must be <= tracking.low_conf_det_threshold, "
-                "or ByteTrack never sees the low-confidence band"
+                "detection.conf must be < tracking.high_conf_det_threshold, "
+                "or ByteTrack never sees low-confidence detections"
             )
         return self
 
@@ -269,24 +273,34 @@ class ModelsConfig(_Frozen):
     )
     detector_revision: str | None = Field(default=None, description="Pinned detector revision.")
     detector_file: str = Field(
-        default="detector.pt",
-        description="Detector weights file in the repo.",
+        default="best.pt",
+        description="Detector weights file in the repo (the training notebook publishes best.pt).",
     )
     pitch_repo: str = Field(
         default="futbol-eye/pitch-keypoints",
         description="HF repo of the pitch model.",
     )
     pitch_revision: str | None = Field(default=None, description="Pinned pitch model revision.")
-    pitch_file: str = Field(default="pitch.pt", description="Pitch weights file in the repo.")
+    pitch_file: str = Field(default="best.pt", description="Pitch weights file in the repo.")
     siglip_repo: str = Field(
         default="google/siglip-base-patch16-224",
         description="SigLIP HF repo.",
     )
-    siglip_revision: str | None = Field(default=None, description="Pinned SigLIP revision.")
+    siglip_revision: str | None = Field(
+        default="7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed",
+        description="Pinned SigLIP commit SHA (public third-party model, read 2026-12-21).",
+    )
     cache_dir: Path = Field(
         default=_CACHE_ROOT / "models", description="Local model cache directory."
     )
-    detector_source: Literal["hub", "coco"] = Field(
+    coco_detector_file: str = Field(
+        default="yolo26n.pt",
+        description=(
+            "COCO-pretrained Ultralytics weights used when detector_source is coco; "
+            "Ultralytics fetches them by name."
+        ),
+    )
+    detector_source: DetectorSource = Field(
         default="hub",
         description="Where detector weights come from: published hub or COCO fallback.",
     )

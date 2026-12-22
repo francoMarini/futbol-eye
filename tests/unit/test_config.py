@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ def test_defaults_match_spec() -> None:
     assert p.processing_height == 720
     assert p.demo_min_reliable_share == 0.60
     assert p.pitch.keypoint_conf == 0.5
+    assert p.pitch.keypoint_box_conf == 0.25
     assert p.pitch.min_points == 4
     assert p.pitch.hold_s == 0.5
     assert p.pitch.min_homography_det == 1e-12
@@ -74,9 +76,21 @@ def test_rejects_out_of_range_colour_channel() -> None:
         RenderConfig(referee_color_bgr=(300, -1, 0))
 
 
-def test_rejects_low_conf_above_high_conf() -> None:
+def test_tracking_requires_at_least_one_matched_frame() -> None:
+    assert TrackingConfig().minimum_consecutive_frames == 2
     with pytest.raises(ValidationError):
-        TrackingConfig(low_conf_det_threshold=0.9, high_conf_det_threshold=0.6)
+        TrackingConfig(minimum_consecutive_frames=0)
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.1])
+def test_rejects_keypoint_box_conf_out_of_range(value: float) -> None:
+    with pytest.raises(ValidationError, match="keypoint_box_conf"):
+        PitchConfig(keypoint_box_conf=value)
+
+
+def test_keypoint_box_conf_bounds_are_inclusive() -> None:
+    assert PitchConfig(keypoint_box_conf=0.0).keypoint_box_conf == 0.0
+    assert PitchConfig(keypoint_box_conf=1.0).keypoint_box_conf == 1.0
 
 
 def test_rejects_min_inliers_below_min_points() -> None:
@@ -89,12 +103,19 @@ def test_rejects_unknown_field() -> None:
         MetricsConfig(max_speed=1)  # type: ignore[call-arg]
 
 
-def test_rejects_detection_conf_above_low_conf_threshold() -> None:
+def test_rejects_detection_conf_not_below_high_conf_threshold() -> None:
     with pytest.raises(ValidationError, match=r"detection\.conf"):
         PipelineConfig(
-            detection=DetectionConfig(conf=0.3),
-            tracking=TrackingConfig(low_conf_det_threshold=0.1),
+            detection=DetectionConfig(conf=0.6),
+            tracking=TrackingConfig(high_conf_det_threshold=0.6),
         )
+
+
+def test_accepts_detection_conf_below_high_conf_threshold() -> None:
+    PipelineConfig(
+        detection=DetectionConfig(conf=0.5),
+        tracking=TrackingConfig(high_conf_det_threshold=0.6),
+    )
 
 
 def test_yaml_file_overrides_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,3 +146,9 @@ def test_missing_config_file_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("FUTBOL_EYE_CONFIG_FILE", str(missing))
     with pytest.raises(FileNotFoundError, match=r"nope\.yaml"):
         Settings()
+
+
+def test_siglip_revision_is_pinned_to_a_commit_sha() -> None:
+    revision = Settings().models.siglip_revision
+    assert revision is not None
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)

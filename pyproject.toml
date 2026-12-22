@@ -29,7 +29,8 @@ ml = [
     "ultralytics",
     "transformers",
     "umap-learn",
-    "trackers",
+    "trackers==2.7.1",
+    "huggingface_hub",
 ]
 train = [
     "roboflow",
@@ -124,6 +125,20 @@ omit = [
     "*/futbol_eye/training/evaluate.py",
     # reason: Hugging Face Hub adapter, needs the train extra and HF_TOKEN; run by the owner.
     "*/futbol_eye/training/hub_adapter.py",
+    # reason: Ultralytics YOLO26 inference adapter, needs the ml extra and weights; covered by tests/integration.
+    "*/futbol_eye/detection/ultralytics_detector.py",
+    # reason: Ultralytics pose adapter, needs the ml extra and weights; covered by tests/integration.
+    "*/futbol_eye/pitch/ultralytics_keypoints.py",
+    # reason: ByteTrack adapter over the trackers package, needs the ml extra; covered by tests/integration.
+    "*/futbol_eye/tracking/bytetrack.py",
+    # reason: SigLIP embedder adapter, needs the ml extra (torch, transformers) and model weights; covered by tests/integration.
+    "*/futbol_eye/teams/siglip.py",
+    # reason: UMAP reducer adapter, needs the ml extra (umap-learn); covered by tests/integration.
+    "*/futbol_eye/teams/umap_reducer.py",
+    # reason: Hugging Face Hub download adapter, needs the network and huggingface_hub; covered by tests/integration.
+    "*/futbol_eye/models/hf_download.py",
+    # reason: builds the real adapters (ml extra, downloaded weights); exercised by tests/integration and the e2e run.
+    "*/futbol_eye/components.py",
 ]
 
 [tool.coverage.report]

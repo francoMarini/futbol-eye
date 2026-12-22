@@ -452,6 +452,7 @@ dependencies = [
 
 [package.optional-dependencies]
 ml = [
+    { name = "huggingface-hub" },
     { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
     { name = "trackers" },
@@ -481,6 +482,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
+    { name = "huggingface-hub", marker = "extra == 'ml'" },
     { name = "huggingface-hub", marker = "extra == 'train'" },
     { name = "numpy", specifier = ">=2" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
@@ -495,7 +497,7 @@ requires-dist = [
     { name = "structlog", specifier = ">=24" },
     { name = "supervision", specifier = ">=0.31" },
     { name = "torch", marker = "extra == 'ml'", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "trackers", marker = "extra == 'ml'" },
+    { name = "trackers", marker = "extra == 'ml'", specifier = "==2.7.1" },
     { name = "transformers", marker = "extra == 'ml'" },
     { name = "typer", specifier = ">=0.12" },
     { name = "ultralytics", marker = "extra == 'ml'" },

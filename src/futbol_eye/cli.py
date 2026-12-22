@@ -1,4 +1,7 @@
-"""Command line interface: version plus the training commands (train, evaluate, publish)."""
+"""Command line interface: version, clip analysis (analyze) and the training commands.
+
+The training commands are train, evaluate and publish.
+"""
 
 import os
 from enum import StrEnum
@@ -33,6 +36,7 @@ README_FILENAME = "README.md"
 DATA_FILENAME = "data.yaml"
 NOT_AVAILABLE = "n/a"
 NOT_PUBLISHED = "Not published."
+ML_EXTRA_HINT = "Install the ml extra: pip install 'futbol-eye[ml]'."
 
 
 class TrainTask(StrEnum):
@@ -202,3 +206,45 @@ def publish(  # noqa: PLR0913, PLR0917 - one CLI option per parameter
 
     sha = run_publish(folder, repo_id or cfg.hf_repo, HfHubClient(), confirm_and_write)
     typer.echo(NOT_PUBLISHED if sha is None else f"Published: {sha}")
+
+
+@app.command()
+def analyze(
+    video: Annotated[Path, typer.Argument(help="Broadcast clip to analyse.")],
+    out: Annotated[Path, typer.Option("--out", help="Folder for the output artifacts.")],
+) -> None:
+    """Analyse a clip and print the paths of the generated artifacts.
+
+    The input checks (video readable, `--out` usable) run before any model is downloaded.
+    """
+    video = video.resolve()
+    if not video.is_file():
+        _fail(f"video not found: {video}")
+    out = out.resolve()
+    if out.exists() and not out.is_dir():
+        _fail(f"--out exists and is not a directory: {out}")
+
+    from futbol_eye import components, pipeline  # noqa: PLC0415 - lazy: ml extra
+    from futbol_eye.config import load_settings  # noqa: PLC0415 - lazy: reads the environment
+    from futbol_eye.io.video import InvalidVideoError, probe  # noqa: PLC0415 - lazy: video backend
+
+    try:
+        probe(video)
+    except InvalidVideoError as exc:
+        _fail(str(exc))
+    settings = load_settings()
+    try:
+        built = components.build_components(settings)
+    except ModuleNotFoundError as exc:
+        _fail(f"{exc}. {ML_EXTRA_HINT}")
+    except ValueError as exc:  # model resolution or an incompatible model file
+        _fail(str(exc))
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        result = pipeline.analyze_clip(video, out, built, settings.pipeline)
+    except InvalidVideoError as exc:
+        _fail(str(exc))
+    for path in (result.annotated, result.radar, result.stats, result.heatmap):
+        typer.echo(str(path))
+    typer.echo(f"processing time: {result.processing_seconds:.1f} s")
+    typer.echo(f"reliable homography: {result.reliable_homography_share:.0%}")

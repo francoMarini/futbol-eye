@@ -1,0 +1,502 @@
+"""End-to-end tests of `analyze_clip` on small synthetic clips with scripted fakes."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from tests.unit.fakes import FakeDetector, FakeEmbedder, FakeKeypointDetector, FakeTracker
+
+from futbol_eye.config import PipelineConfig, PitchConfig
+from futbol_eye.domain.types import Detections, FloatArray, HomographyStatus, Role, Tracks
+from futbol_eye.pipeline import ClipResult, PipelineComponents, analyze_clip, outputs, pitch_model
+from futbol_eye.pitch.protocols import KeypointDetector, NullKeypointDetector
+from futbol_eye.render.schemas import RadarDoc, StatsDoc
+from futbol_eye.teams.pca_reducer import PcaReducer
+
+WIDTH, HEIGHT, FPS, N_FRAMES = 160, 96, 10.0, 30
+GRASS = (40, 120, 40)
+STAND = (210, 210, 210)
+RED, BLUE, YELLOW, BLACK = (0, 0, 200), (200, 0, 0), (0, 220, 220), (10, 10, 10)
+BOX_W, BOX_H = 10, 20
+# The frame spans the whole pitch: x * 105/160, y * 68/96 metres.
+H_FULL: FloatArray = np.diag([105.0 / WIDTH, 68.0 / HEIGHT, 1.0])
+# The horizon is the image row 16 (w = (y - 16) / 64): rows above it map behind the camera.
+H_HORIZON: FloatArray = np.array(
+    [
+        [0.5, 52.5 / 64, -52.5 * 16 / 64 - 40.0],
+        [0.0, 70.0 / 64, -70.0 * 16 / 64 - 2.0],
+        [0.0, 1.0 / 64, -16.0 / 64],
+    ]
+)
+REVISIONS = {"detector": "det@abc", "pitch": "pitch@def", "siglip": "siglip@123"}
+
+
+@dataclass(frozen=True)
+class Person:
+    track_id: int
+    role: Role
+    color: tuple[int, int, int]
+    x0: float
+    y0: float
+    vx: float = 1.0
+
+    def box(self, i: int) -> list[float]:
+        x = self.x0 + self.vx * i
+        return [x, self.y0, x + BOX_W, self.y0 + BOX_H]
+
+
+# Two red players, two blue players, a goalkeeper near the red side and a referee.
+PEOPLE = (
+    Person(1, Role.PLAYER, RED, 20, 50),
+    Person(2, Role.PLAYER, RED, 30, 20),
+    Person(3, Role.PLAYER, BLUE, 100, 50),
+    Person(4, Role.PLAYER, BLUE, 110, 20),
+    Person(5, Role.GOALKEEPER, YELLOW, 5, 35, vx=0.0),
+    Person(6, Role.REFEREE, BLACK, 70, 35),
+)
+
+
+def _ball_xy(i: int) -> tuple[float, float]:
+    """The ball sits at player 1's feet."""
+    return 25.0 + i, 68.0
+
+
+def _write_clip(
+    path: Path,
+    *,
+    people: Sequence[Person] = PEOPLE,
+    ball: Callable[[int], tuple[float, float] | None] | None = _ball_xy,
+    background: Callable[[int], tuple[int, int, int]] = lambda _: GRASS,
+    n_frames: int = N_FRAMES,
+) -> Path:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), FPS, (WIDTH, HEIGHT))
+    assert writer.isOpened()
+    try:
+        for i in range(n_frames):
+            frame = np.full((HEIGHT, WIDTH, 3), background(i), dtype=np.uint8)
+            for p in people:
+                x1, y1, x2, y2 = (round(v) for v in p.box(i))
+                cv2.rectangle(frame, (x1, y1), (x2 - 1, y2 - 1), p.color, -1)
+            xy = ball(i) if ball is not None else None
+            if xy is not None:
+                cv2.circle(frame, (round(xy[0]), round(xy[1])), 2, (255, 255, 255), -1)
+            writer.write(frame)
+    finally:
+        writer.release()
+    return path
+
+
+def _tracks_script(
+    people: Sequence[Person], id_shift: Callable[[int], int] = lambda _: 0
+) -> Callable[[int], Tracks]:
+    def script(i: int) -> Tracks:
+        if not people:
+            return Tracks.empty()
+        return Tracks(
+            xyxy=np.array([p.box(i) for p in people]),
+            confidence=np.full(len(people), 0.9),
+            roles=tuple(p.role for p in people),
+            track_ids=np.array([p.track_id + id_shift(i) for p in people]),
+        )
+
+    return script
+
+
+def _ball_script(
+    ball: Callable[[int], tuple[float, float] | None] | None,
+) -> Callable[[int], Detections]:
+    def script(i: int) -> Detections:
+        xy = ball(i) if ball is not None else None
+        if xy is None:
+            return Detections.empty()
+        x, y = xy
+        return Detections(
+            xyxy=np.array([[x - 2, y - 2, x + 2, y + 2]]),
+            confidence=np.array([0.8]),
+            roles=(Role.BALL,),
+        )
+
+    return script
+
+
+def _components(  # noqa: PLR0913 - test helper, every knob is a keyword
+    *,
+    people: Sequence[Person] = PEOPLE,
+    ball: Callable[[int], tuple[float, float] | None] | None = _ball_xy,
+    keypoints: KeypointDetector | None = None,
+    tracker: FakeTracker | None = None,
+    detector: FakeDetector | None = None,
+    pitch_cfg: PitchConfig | None = None,
+) -> PipelineComponents:
+    pitch = pitch_model(pitch_cfg or PitchConfig())
+    fake_tracker = tracker or FakeTracker(_tracks_script(people))
+    return PipelineComponents(
+        detector=detector or FakeDetector(_ball_script(ball)),
+        tracker_factory=lambda _fps: fake_tracker,
+        keypoints=keypoints or FakeKeypointDetector(H_FULL, pitch),
+        embedder=FakeEmbedder(),
+        reducer=PcaReducer(n_components=3, seed=0),
+        pitch=pitch,
+        model_revisions=dict(REVISIONS),
+    )
+
+
+@pytest.fixture
+def fake_ffmpeg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An `ffmpeg` on PATH that stores the raw BGR frames it receives in the output file."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "ffmpeg"
+    exe.write_text('#!/bin/sh\nfor last; do :; done\ncat > "$last"\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join([str(bin_dir), "/bin", "/usr/bin", "/usr/sbin", "/sbin"])
+    )
+
+
+def _run(
+    tmp_path: Path,
+    components: PipelineComponents,
+    *,
+    clip: Path | None = None,
+    cfg: PipelineConfig | None = None,
+    progress: Callable[[float], None] = lambda _: None,
+) -> ClipResult:
+    video = clip or _write_clip(tmp_path / "clip.avi")
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    return analyze_clip(video, out, components, cfg or PipelineConfig(), progress)
+
+
+@dataclass(frozen=True)
+class _DrawCall:
+    roles: dict[int, Role]
+    speeds: dict[int, float]
+
+
+def _spy_draw_frame(monkeypatch: pytest.MonkeyPatch) -> list[_DrawCall]:
+    """Record the per-frame roles and speed labels that pass 2 hands to `draw_frame`."""
+    calls: list[_DrawCall] = []
+    real = outputs.draw_frame
+
+    def spy(
+        frame: np.ndarray,
+        tracks: Tracks,
+        teams: object,
+        speeds_kmh: dict[int, float],
+        *rest: object,
+    ) -> np.ndarray:
+        roles = dict(zip(tracks.track_ids.tolist(), tracks.roles, strict=True))
+        calls.append(_DrawCall(roles=roles, speeds=dict(speeds_kmh)))
+        return real(frame, tracks, teams, speeds_kmh, *rest)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(outputs, "draw_frame", spy)
+    return calls
+
+
+def _radar(result: ClipResult) -> RadarDoc:
+    return RadarDoc.model_validate_json(result.radar.read_text())
+
+
+def _stats(result: ClipResult) -> StatsDoc:
+    return StatsDoc.model_validate_json(result.stats.read_text())
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_outputs_written_and_valid(tmp_path: Path) -> None:
+    result = _run(tmp_path, _components())
+
+    for path in (result.annotated, result.radar, result.stats, result.heatmap):
+        assert path.is_file()
+        assert path.parent == tmp_path / "out"
+    # The fake ffmpeg keeps the raw frames: one full BGR frame per input frame.
+    assert result.annotated.stat().st_size == N_FRAMES * WIDTH * HEIGHT * 3
+    assert cv2.imread(str(result.heatmap)) is not None
+
+    radar = _radar(result)
+    assert len(radar.frames) == N_FRAMES
+    assert radar.fps == FPS
+    assert (radar.pitch.length_m, radar.pitch.width_m) == (105.0, 68.0)
+    assert all(f.status is HomographyStatus.RELIABLE for f in radar.frames)
+    assert {p.id for p in radar.frames[0].players} == {1, 2, 3, 4, 5, 6}
+    assert all(f.ball is not None for f in radar.frames)
+
+    stats = _stats(result)
+    assert stats.clip.fps == FPS
+    assert stats.clip.duration_s == pytest.approx(3.0)
+    assert (stats.clip.width, stats.clip.height) == (WIDTH, HEIGHT)
+    assert stats.models.model_dump() == REVISIONS
+    teams = {t.track_id: t.team for t in stats.tracks}
+    assert set(teams) == {1, 2, 3, 4, 5}  # the referee gets no row
+    assert teams[1] == teams[2] == teams[5] != teams[3] == teams[4]
+    assert stats.possession == {teams[1]: 1.0}
+    speeds = [t.max_speed_kmh for t in stats.tracks if t.track_id != 5]
+    # 1 px per frame at 10 fps is 105/160 m * 10 /s = 23.6 km/h.
+    assert all(s == pytest.approx(23.625, rel=0.02) for s in speeds)
+    assert result.processing_seconds > 0
+    assert stats.processing_seconds == pytest.approx(result.processing_seconds, abs=0.5)
+    assert result.reliable_homography_share == 1.0
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_progress_monotonic_ends_at_one(tmp_path: Path) -> None:
+    seen: list[float] = []
+    _run(tmp_path, _components(), progress=seen.append)
+    assert seen
+    assert all(0.0 <= v <= 1.0 for v in seen)
+    assert seen == sorted(seen)
+    assert seen[-1] == 1.0
+    # Every stage reports: pass 1 ends at 0.6, team fitting at 0.7, post-processing at 0.75.
+    for mark in (0.6, 0.7, 0.75):
+        assert any(v == pytest.approx(mark) for v in seen)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_role_flicker_keeps_majority_role_and_team(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flip = 7
+    base = _tracks_script(PEOPLE)
+
+    def script(i: int) -> Tracks:
+        tracks = base(i)
+        if i != flip:
+            return tracks
+        roles = tuple(
+            Role.REFEREE if t == 1 else r
+            for t, r in zip(tracks.track_ids, tracks.roles, strict=True)
+        )
+        return replace(tracks, roles=roles)
+
+    calls = _spy_draw_frame(monkeypatch)
+    result = _run(tmp_path, _components(tracker=FakeTracker(script)))
+
+    frames = _radar(result).frames
+    player = {p.id: p for p in frames[flip].players}[1]
+    assert player.role is Role.PLAYER
+    assert player.team is not None
+    assert player.team == {p.id: p for p in frames[0].players}[1].team
+    assert len(calls) == N_FRAMES
+    assert calls[flip].roles[1] is Role.PLAYER
+    assert calls[flip].roles[6] is Role.REFEREE
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_lone_goalkeeper_gets_team_zero(tmp_path: Path) -> None:
+    people = (Person(5, Role.GOALKEEPER, YELLOW, 20, 50),)
+    clip = _write_clip(tmp_path / "keeper.avi", people=people)
+    result = _run(tmp_path, _components(people=people), clip=clip)
+
+    stats = _stats(result)
+    assert [(t.track_id, t.team) for t in stats.tracks] == [(5, 0)]
+    assert stats.possession == {0: 1.0}
+    assert all(p.team == 0 for f in _radar(result).frames for p in f.players)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_degraded_mode_without_keypoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _spy_draw_frame(monkeypatch)
+    result = _run(tmp_path, _components(keypoints=NullKeypointDetector()))
+
+    radar = _radar(result)
+    assert len(radar.frames) == N_FRAMES
+    assert all(f.status is HomographyStatus.LOST for f in radar.frames)
+    assert all(f.camera_polygon is None for f in radar.frames)
+    assert all(f.players == [] for f in radar.frames)
+    assert all(f.ball is None for f in radar.frames)
+    stats = _stats(result)
+    teams = {t.track_id: t.team for t in stats.tracks}
+    # Teams still come from the crops; the goalkeeper falls back to image-space centroids.
+    assert teams[1] == teams[2] == teams[5] != teams[3] == teams[4]
+    assert all(t.max_speed_kmh is None and t.distance_m is None for t in stats.tracks)
+    assert sum(stats.possession.values()) == pytest.approx(1.0)  # pixel-mode possession
+    assert result.reliable_homography_share == 0.0
+    # Speeds are hidden on the video too: no frame gets a speed label.
+    assert len(calls) == N_FRAMES
+    assert all(c.speeds == {} for c in calls)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_clip_without_detections_completes(tmp_path: Path) -> None:
+    clip = _write_clip(tmp_path / "empty.avi", people=(), ball=None)
+    result = _run(tmp_path, _components(people=(), ball=None), clip=clip)
+
+    radar = _radar(result)
+    assert len(radar.frames) == N_FRAMES
+    assert all(f.players == [] and f.ball is None for f in radar.frames)
+    stats = _stats(result)
+    assert stats.tracks == []
+    assert stats.possession == {}
+    for path in (result.radar, result.stats):
+        assert "NaN" not in path.read_text()
+        json.loads(path.read_text())
+    assert result.heatmap.is_file()
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_reliable_share_counts_reliable_frames(tmp_path: Path) -> None:
+    pitch = pitch_model(PitchConfig())
+    keypoints = FakeKeypointDetector(H_FULL, pitch, visible=lambda i: i < 20)
+    result = _run(tmp_path, _components(keypoints=keypoints))
+
+    statuses = [f.status for f in _radar(result).frames]
+    hold = 5  # 0.5 s at 10 fps
+    assert statuses[:20] == [HomographyStatus.RELIABLE] * 20
+    assert statuses[20 : 20 + hold] == [HomographyStatus.HELD] * hold
+    assert statuses[20 + hold :] == [HomographyStatus.LOST] * (N_FRAMES - 20 - hold)
+    assert result.reliable_homography_share == pytest.approx(20 / 30)
+    # HELD frames still place players on the radar, but they never count as reliable.
+    assert _radar(result).frames[22].players
+
+
+def test_annotated_video_has_same_frame_count(tmp_path: Path) -> None:
+    have = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+    if not have:
+        if os.environ.get("FUTBOL_EYE_REQUIRE_FFMPEG") == "1":
+            pytest.fail("FUTBOL_EYE_REQUIRE_FFMPEG=1 but ffmpeg/ffprobe is not on PATH")
+        pytest.skip("ffmpeg/ffprobe not installed")
+    result = _run(tmp_path, _components())
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+            "-show_entries", "stream=codec_name,nb_read_frames,width,height",
+            "-of", "json", str(result.annotated),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )  # fmt: skip
+    stream = json.loads(probe.stdout)["streams"][0]
+    assert stream["codec_name"] == "h264"
+    assert int(stream["nb_read_frames"]) == N_FRAMES
+    assert (stream["width"], stream["height"]) == (WIDTH, HEIGHT)
+
+
+CUT = 15
+
+
+def _cut_ball(i: int) -> tuple[float, float] | None:
+    # Seen until frame 13 and again from frame 17: the 3-frame gap straddles the cut and is
+    # short enough (<= 1 s) to be interpolated if the cut were ignored.
+    return None if CUT - 2 <= i <= CUT + 1 else _ball_xy(i)
+
+
+def _cut_clip(tmp_path: Path) -> Path:
+    return _write_clip(
+        tmp_path / "cut.avi", ball=_cut_ball, background=lambda i: GRASS if i < CUT else STAND
+    )
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_scene_cut_splits_tracks_and_ball(tmp_path: Path) -> None:
+    tracker = FakeTracker(_tracks_script(PEOPLE))  # ids restart after the cut: same raw ids
+    result = _run(tmp_path, _components(ball=_cut_ball, tracker=tracker), clip=_cut_clip(tmp_path))
+
+    assert tracker.resets == [CUT]
+    radar = _radar(result)
+    assert all(f.status is HomographyStatus.RELIABLE for f in radar.frames)
+    before = {p.id for p in radar.frames[CUT - 1].players}
+    after = {p.id for p in radar.frames[CUT].players}
+    assert before == {1, 2, 3, 4, 5, 6}
+    assert len(after) == 6
+    assert before.isdisjoint(after)
+    for f in radar.frames[CUT - 2 : CUT + 2]:
+        assert f.ball is None  # the gap straddles the cut: never interpolated across it
+    assert radar.frames[CUT + 2].ball is not None
+    # Raw id 1 before and after the cut are two tracks; neither lasts 3 s, so no row.
+    assert _stats(result).tracks == []
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_scene_cut_resets_homography_hold(tmp_path: Path) -> None:
+    pitch = pitch_model(PitchConfig())
+    # No keypoints after the cut: without a reset the old homography would be HELD there.
+    keypoints = FakeKeypointDetector(H_FULL, pitch, visible=lambda i: i < CUT)
+    result = _run(
+        tmp_path,
+        _components(ball=_cut_ball, keypoints=keypoints),
+        clip=_cut_clip(tmp_path),
+    )
+
+    radar = _radar(result)
+    assert radar.frames[CUT - 1].status is HomographyStatus.RELIABLE
+    assert all(f.status is HomographyStatus.LOST for f in radar.frames[CUT:])
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_ball_gap_inside_one_shot_is_interpolated(tmp_path: Path) -> None:
+    clip = _write_clip(tmp_path / "gap.avi", ball=_cut_ball)
+    result = _run(tmp_path, _components(ball=_cut_ball), clip=clip)
+
+    frames = _radar(result).frames
+    for f in frames[CUT - 2 : CUT + 2]:
+        assert f.ball is not None
+        assert f.ball.interpolated
+    assert frames[0].ball is not None
+    assert not frames[0].ball.interpolated
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_player_above_horizon_gets_no_pitch_position(tmp_path: Path) -> None:
+    people = (
+        Person(1, Role.PLAYER, RED, 70, -10, vx=0.0),  # feet on row 10, above the horizon
+        Person(2, Role.PLAYER, BLUE, 70, 50, vx=0.0),  # feet on row 70
+    )
+    clip = _write_clip(tmp_path / "horizon.avi", people=people, ball=None)
+    pitch = pitch_model(PitchConfig())
+    result = _run(
+        tmp_path,
+        _components(people=people, ball=None, keypoints=FakeKeypointDetector(H_HORIZON, pitch)),
+        clip=clip,
+    )
+
+    for frame in _radar(result).frames:
+        assert frame.status is HomographyStatus.RELIABLE
+        assert [p.id for p in frame.players] == [2]
+        (player,) = frame.players
+        assert player.x == pytest.approx(49.54, abs=0.05)
+        assert player.y == pytest.approx(67.63, abs=0.05)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_analyze_clip_creates_out_dir(tmp_path: Path) -> None:
+    video = _write_clip(tmp_path / "clip.avi")
+    out = tmp_path / "missing" / "out"
+    result = analyze_clip(video, out, _components(), PipelineConfig())
+    assert out.is_dir()
+    assert result.stats.parent == out
+    assert result.stats.is_file()
+
+
+def test_pitch_model_comes_from_pitch_config() -> None:
+    pitch = pitch_model(PitchConfig(length_m=100.0, width_m=64.0))
+    assert (pitch.length_m, pitch.width_m) == (100.0, 64.0)
+
+
+def test_components_pitch_must_match_config(tmp_path: Path) -> None:
+    components = replace(_components(), pitch=pitch_model(PitchConfig(length_m=100.0)))
+    with pytest.raises(ValueError, match="pitch"):
+        _run(tmp_path, components)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_team_clusterer_uses_configured_degenerate_tolerance(tmp_path: Path) -> None:
+    # A huge tolerance makes the distinct kit colours count as identical: everyone is team 0.
+    base = PipelineConfig()
+    cfg = base.model_copy(
+        update={"teams": base.teams.model_copy(update={"degenerate_embedding_rtol": 1e9})}
+    )
+    result = _run(tmp_path, _components(), cfg=cfg)
+    stats = _stats(result)
+    assert {t.track_id for t in stats.tracks} == {1, 2, 3, 4, 5}
+    assert all(t.team == 0 for t in stats.tracks)

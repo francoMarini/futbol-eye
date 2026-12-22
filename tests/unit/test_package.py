@@ -11,7 +11,7 @@ def test_version_is_semver() -> None:
     assert all(p.isdigit() for p in parts)
 
 
-_SUBPACKAGES = ("domain", "pitch", "ball", "metrics", "teams", "render")
+_SUBPACKAGES = ("domain", "pitch", "ball", "metrics", "teams", "render", "pipeline")
 _HEAVY = ("torch", "ultralytics", "transformers", "umap", "trackers", "roboflow", "wandb")
 
 
@@ -25,6 +25,7 @@ def test_subpackages_reexport_public_api_without_heavy_imports() -> None:
         "    mod = importlib.import_module('futbol_eye.' + name)\n"
         "    names = list(getattr(mod, '__all__', []))\n"
         "    out[name] = [names, [n for n in names if not hasattr(mod, n)]]\n"
+        "importlib.import_module('futbol_eye.components')\n"
         f"out['heavy'] = [m for m in {_HEAVY!r} if m in sys.modules]\n"
         "print(json.dumps(out))\n"
     )

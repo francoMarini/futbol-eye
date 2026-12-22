@@ -2,8 +2,9 @@
 
 libx264 with yuv420p needs even dimensions, so an odd width or height is padded by one pixel
 (on the right or bottom edge, see `PAD_FILTER`). The MP4 can therefore be 1 px wider or taller
-than the frames written and than the `ClipInfo` size in the stats document, which records the
-source frame size.
+than the frames written. The pipeline writes frames at the processing size (downscaled to
+`processing_height` when the source is taller, never upscaled), so the MP4 can be smaller than
+the `ClipInfo` size in the stats document, which records the source frame size.
 """
 
 from __future__ import annotations
