@@ -17,6 +17,17 @@ make setup   # uv sync and install the pre-commit hooks
 | `make typecheck` | mypy (strict)                                 |
 | `make test`      | pytest                                        |
 | `make cov`       | pytest with coverage (fails under 90 %)       |
+| `make docker`    | build the image as the local tag `dev`        |
+| `make e2e`       | start the compose stack and test it           |
+
+The last two need Docker. `make e2e` tests the image that is already built, so run both to test your
+changes. It leaves the stack up: before you run it again, remove the stack and its volumes, which
+also deletes the downloaded models.
+
+```bash
+make docker e2e
+docker compose down -v
+```
 
 ## Test-driven development
 
@@ -32,5 +43,6 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), for example
 
 1. Branch from `main`.
 2. Keep the change focused and run `make lint typecheck test` locally.
-3. Open a PR; the `lint`, `typecheck` and `test` checks must pass.
+3. Open a PR; all the checks must pass: `lint`, `typecheck`, `test`, `test-py313`, `docker`,
+   `integration` and `e2e`.
 4. Address review comments, then the owner merges.
