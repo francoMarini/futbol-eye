@@ -23,6 +23,8 @@ from futbol_eye.domain.timing import check_fps, frames_for
 from futbol_eye.domain.types import XY_DIMS, Detections, FloatArray, Role, as_points
 
 _NO_NODE = -1
+# Absorbs float error in distances and times, so a link at exactly the speed limit is allowed.
+_SPEED_RTOL = 1e-9
 
 
 @dataclass(frozen=True, eq=False)
@@ -48,8 +50,12 @@ class BallCandidates:
 
 
 def ball_candidates(dets: Detections) -> BallCandidates:
-    """The centre and confidence of every ball box in `dets`."""
+    """The centre and confidence of every ball box in `dets`.
+
+    Boxes with a NaN or infinite value are dropped: they would spoil the score of the whole path.
+    """
     balls = dets.of_roles(Role.BALL)
+    balls = balls.filter(np.isfinite(balls.xyxy).all(axis=1) & np.isfinite(balls.confidence))
     return BallCandidates(
         xy=(balls.xyxy[:, :XY_DIMS] + balls.xyxy[:, XY_DIMS:]) / 2.0, confidence=balls.confidence
     )
@@ -93,6 +99,7 @@ def _solve_shot(
 ) -> FloatArray:
     """`choose_ball_path` for one shot. Nodes are the candidates of all frames, in frame order."""
     dt = 1.0 / fps
+    max_speed = cfg.max_link_speed_diag_per_s * (1.0 + _SPEED_RTOL)
     max_frames = frames_for(cfg.max_link_s, fps, mode="floor")
     sizes = [len(f) for f in frames]
     first = np.concatenate([[0], np.cumsum(sizes)])  # frame t owns nodes first[t]:first[t + 1]
@@ -121,7 +128,7 @@ def _solve_shot(
             cost = cfg.speed_cost * np.maximum(0.0, speed - cfg.free_speed_diag_per_s)
             cost += cfg.skipped_frame_cost * (elapsed - 1)
             total = score[linkable] - cost * dt
-            total[speed > cfg.max_link_speed_diag_per_s] = -np.inf
+            total[speed > max_speed] = -np.inf
             choice = total.argmax(axis=1)
             linked = total[np.arange(len(choice)), choice]
             better = linked > reach

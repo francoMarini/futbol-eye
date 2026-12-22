@@ -25,11 +25,15 @@ def _frame(*candidates: Candidate) -> BallCandidates:
 
 
 def _path(
-    frames: list[BallCandidates], *, fps: float = FPS, cuts: tuple[int, ...] = ()
+    frames: list[BallCandidates],
+    *,
+    fps: float = FPS,
+    cuts: tuple[int, ...] = (),
+    cfg: BallConfig = CFG,
 ) -> FloatArray:
     breaks = np.zeros(len(frames), dtype=np.bool_)
     breaks[list(cuts)] = True
-    return choose_ball_path(frames, fps, DIAG, CFG, breaks)
+    return choose_ball_path(frames, fps, DIAG, cfg, breaks)
 
 
 def _seen(path: FloatArray) -> list[int]:
@@ -51,6 +55,22 @@ def test_no_ball_box_gives_no_candidate() -> None:
     out = ball_candidates(Detections.empty())
     assert out.xy.shape == (0, 2)
     assert out.confidence.shape == (0,)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+@pytest.mark.parametrize("field", ["confidence", "xyxy"])
+def test_candidates_that_are_not_finite_are_dropped(field: str, bad: float) -> None:
+    xyxy = np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float64)
+    confidence = np.array([0.8, 0.5])
+    if field == "xyxy":
+        xyxy[0, 3] = bad
+    else:
+        confidence[0] = bad
+    out = ball_candidates(
+        Detections(xyxy=xyxy, confidence=confidence, roles=(Role.BALL, Role.BALL))
+    )
+    np.testing.assert_allclose(out.xy, [[25.0, 25.0]])
+    np.testing.assert_allclose(out.confidence, [0.5])
 
 
 def test_candidates_reject_inconsistent_shapes() -> None:
@@ -83,6 +103,20 @@ def test_link_speed_limit(step: float, linked: bool) -> None:
     assert len(_seen(path)) == (2 if linked else 1)
 
 
+@pytest.mark.parametrize("fps", [24.0, 25.0, 29.97, 30.0, 50.0, 60.0])
+@pytest.mark.parametrize("elapsed", [1, 2, 3])
+def test_link_at_exactly_the_speed_limit_is_allowed(fps: float, elapsed: int) -> None:
+    limit = CFG.max_link_speed_diag_per_s * DIAG * elapsed / fps
+    for start in np.arange(0.0, 600.0, 7.3):
+
+        def seen(step: float, x: float = start) -> int:
+            ends = _frame((x, 100.0, 0.6)), _frame((x + step, 100.0, 0.6))
+            return len(_seen(_path([ends[0], *[_frame()] * (elapsed - 1), ends[1]], fps=fps)))
+
+        assert seen(limit) == 2
+        assert seen(limit * 1.0001) == 1
+
+
 @pytest.mark.parametrize(("elapsed", "linked"), [(25, True), (26, False)])
 def test_link_time_limit(elapsed: int, linked: bool) -> None:
     frames = [_frame() for _ in range(elapsed + 1)]
@@ -90,15 +124,43 @@ def test_link_time_limit(elapsed: int, linked: bool) -> None:
     assert len(_seen(_path(frames))) == (2 if linked else 1)
 
 
-def test_path_restarts_elsewhere_only_when_the_evidence_pays_for_it() -> None:
-    # Each frame at confidence 0.6 adds 0.4 frames of score; a restart costs 3 frames at 25 fps.
-    def jump(n_after: int) -> list[int]:
-        frames = [_frame((100.0, 100.0, 0.6)) for _ in range(20)]
+@pytest.mark.parametrize(("fps", "stays", "moves"), [(25.0, 7, 8), (50.0, 14, 16)])
+def test_path_restarts_elsewhere_only_when_the_evidence_pays_for_it(
+    fps: float, stays: int, moves: int
+) -> None:
+    # At confidence 0.6 a restart (0.12 s) is paid back by 0.3 s of ball: 7.5 frames at 25 fps.
+    def seen(n_after: int) -> list[int]:
+        frames = [_frame((100.0, 100.0, 0.6)) for _ in range(40)]
         frames += [_frame((800.0, 500.0, 0.6)) for _ in range(n_after)]
-        return _seen(_path(frames))
+        return _seen(_path(frames, fps=fps))
 
-    assert jump(7) == list(range(20))
-    assert jump(8) == list(range(28))
+    assert seen(stays) == list(range(40))
+    assert seen(moves) == list(range(40 + moves))
+
+
+@pytest.mark.parametrize("fps", [25.0, 50.0])
+@pytest.mark.parametrize(("skipped", "linked"), [(4, True), (5, True), (6, False)])
+def test_each_skipped_frame_costs(fps: float, skipped: int, linked: bool) -> None:
+    # The second box is worth 0.055 frames of score, and every frame skipped costs 0.01.
+    frames = [_frame((100.0, 100.0, 0.6)), *[_frame()] * skipped, _frame((100.0, 100.0, 0.255))]
+    assert len(_seen(_path(frames, fps=fps))) == (2 if linked else 1)
+
+
+@pytest.mark.parametrize("fps", [25.0, 50.0])
+def test_speed_is_paid_once_per_link(fps: float) -> None:
+    # 0.15 diagonals per second over 4 frames: 0.012 for the speed and 0.03 for the 3 frames
+    # skipped, less than the 0.05 the second box is worth. Paid per frame, the speed would be 0.048.
+    far = _frame((100.0 + 600.0 / fps, 100.0, 0.25))
+    frames = [_frame((100.0, 100.0, 0.6)), *[_frame()] * 3, far]
+    assert len(_seen(_path(frames, fps=fps))) == 2
+
+
+def test_shortest_of_equal_links_wins() -> None:
+    # Without costs both earlier boxes link to the last one with the same score. They are too far
+    # apart to link to each other.
+    cfg = BallConfig(speed_cost=0.0, skipped_frame_cost=0.0)
+    frames = [_frame((60.0, 100.0, 0.5)), _frame((120.0, 100.0, 0.5)), _frame((100.0, 100.0, 0.5))]
+    assert _seen(_path(frames, cfg=cfg)) == [1, 2]
 
 
 def test_first_chain_is_free() -> None:
@@ -188,8 +250,10 @@ def test_real_candidates_stay_on_the_ball_instead_of_bright_shoes() -> None:
     diag = float(np.hypot(*data["frame_size"]))
     path = choose_ball_path(frames, data["fps"], diag, CFG)
 
-    # Frames 106 to 139: the ball rolls slowly from x = 727 to 675 and back to 682. Later frames
-    # are left out because the last ones have no following frames to settle them.
+    # Frames 106 to 139: the ball rolls slowly from x = 727 to 675 and back to 682.
+    # Frames 100 to 105 are left out because the path is not on the ball yet: it sits on another
+    # candidate until frame 102, then moves 133 px to the ball, which it reaches in frame 106.
+    # Frames 140 to 144 are left out because the last ones have no later frames to settle them.
     window = slice(106 - first, 140 - first)
     ball = path[window]
     seen = np.isfinite(ball).all(axis=1)
