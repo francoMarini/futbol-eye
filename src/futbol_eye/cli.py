@@ -282,27 +282,28 @@ def api(
 
 @app.command()
 def worker() -> None:
-    """Run an RQ worker: purge expired jobs, preload the models, then process the queue."""
+    """Run an RQ worker: purge expired jobs, download the weights, then process the queue."""
     import time  # noqa: PLC0415 - lazy: service only
 
     import rq  # noqa: PLC0415 - lazy: service only
     from redis import Redis  # noqa: PLC0415 - lazy: service only
 
+    from futbol_eye import components  # noqa: PLC0415 - lazy: service only
     from futbol_eye.api.purge import purge_once  # noqa: PLC0415 - lazy: service only
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
-    from futbol_eye.worker import jobs  # noqa: PLC0415 - lazy: loads the pipeline
+    from futbol_eye.worker.rq_worker import JobWorker  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker.store import LocalArtifactStore  # noqa: PLC0415 - lazy: service only
 
     settings = _service_settings()
     configure_logging(settings.log_level)
     purge_once(LocalArtifactStore(settings.storage.root), settings.queue.job_ttl_s, time.time())
     try:
-        jobs.preload_components()
+        components.download_weights(settings)
     except ModuleNotFoundError as exc:
         _fail(f"{exc}. {ML_EXTRA_HINT}")
-    except ValueError as exc:  # model resolution or an incompatible model file
+    except ValueError as exc:  # model resolution
         _fail(str(exc))
     connection = Redis.from_url(settings.queue.redis_url)
     queue = rq.Queue(settings.queue.queue_name, connection=connection)
     # rq sets its own loggers to INFO at import; pass the level so settings win.
-    rq.Worker([queue], connection=connection).work(logging_level=settings.log_level)
+    JobWorker([queue], connection=connection).work(logging_level=settings.log_level)

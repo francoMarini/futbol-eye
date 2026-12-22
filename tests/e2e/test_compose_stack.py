@@ -35,7 +35,9 @@ MIN_PLAYER_TRACKS = 10
 POLL_S = 1.0
 WORKERS_READY_S = 300.0  # includes the model download when the cache is cold
 JOB_TIMEOUT_S = 420.0
-STALL_S = 150.0  # no progress for this long is a hang; the longest silent step is the team fit
+# No progress for this long is a hang. The silent steps are loading the models, about 8 s at the
+# start of every job, and the team fit, which is the longest.
+STALL_S = 150.0
 STOP_TIMEOUT_S = 30.0
 COMMAND_TIMEOUT_S = 120.0
 
@@ -73,12 +75,12 @@ def _workers() -> list[str]:
 
 
 def _scale_workers(n: int) -> list[str]:
-    """Run exactly `n` workers and wait until each has loaded its models and listens."""
+    """Run exactly `n` workers and wait until each has its weights and listens."""
     _compose("up", "--detach", "--no-recreate", "--no-deps", "--scale", f"worker={n}", "worker")
 
     def ready() -> bool:
         running = len(_workers())
-        assert running == n, f"{running} of {n} workers are running: did one exit while loading?"
+        assert running == n, f"{running} of {n} workers are running: did one exit while starting?"
         return _redis("SCARD", "rq:workers") == str(n)
 
     _wait_until(ready, WORKERS_READY_S, f"{n} workers to listen")
@@ -235,7 +237,7 @@ def test_submit_clip_and_get_artifacts(client: httpx2.Client, first_run: _Run) -
 def test_worker_takes_the_next_job_after_a_running_one_is_deleted(
     client: httpx2.Client, first_run: _Run
 ) -> None:
-    """Also the sequential case: the worker of `first_run` forks for a second and a third job."""
+    """Also the sequential case: the worker of `first_run` runs a second and a third job."""
     assert _scale_workers(1) == first_run.workers
     deleted = _submit(client)
     _Watch(client, deleted).until(_is_analysing)

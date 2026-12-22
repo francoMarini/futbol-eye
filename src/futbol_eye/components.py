@@ -1,10 +1,12 @@
 """Build the model-backed pipeline components from the settings.
 
 The adapter modules import heavy libraries (``ml`` extra) at module top, so they are imported
-inside `build_components` only: importing this module needs core dependencies alone.
+inside the functions only: importing this module needs core dependencies alone.
 """
 
 from __future__ import annotations
+
+from importlib.util import find_spec
 
 from futbol_eye.config import ModelsConfig, Settings
 from futbol_eye.models.registry import ResolvedModels, resolve_models
@@ -14,6 +16,15 @@ from futbol_eye.tracking.protocols import Tracker
 
 _UNPINNED = "unpinned"
 _NO_PITCH_MODEL = "none (degraded mode)"
+# The modules of the `ml` extra that the adapters import.
+_ML_MODULES = ("huggingface_hub", "torch", "trackers", "transformers", "ultralytics", "umap")
+# What `SiglipEmbedder` loads: the repo also holds a tokenizer, which it does not use.
+_SIGLIP_FILES = (
+    "config.json",
+    "preprocessor_config.json",
+    "*.safetensors",
+    "*.safetensors.index.json",
+)
 
 
 def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
@@ -27,18 +38,21 @@ def _revisions(cfg: ModelsConfig, resolved: ResolvedModels) -> dict[str, str]:
     return {"detector": detector, "pitch": pitch, "siglip": siglip}
 
 
-def limit_torch_threads() -> None:
-    """Make torch single-threaded in this process. For a parent that forks after loading models.
+def download_weights(settings: Settings) -> None:
+    """Fetch the pinned weights into the cache, without loading any model.
 
-    Torch's Linux wheels use GNU OpenMP. Once a process has run a parallel region (loading
-    weights is enough), its thread pool does not survive a fork: the first parallel region in
-    the child waits forever for threads that do not exist there. With one thread, torch starts no
-    parallel region. A forked child is not stuck on one thread: Ultralytics sets the count from
-    the CPUs at its first predict. See ADR 0004.
+    For the worker, whose jobs load the models in their own process: a missing `ml` extra or a
+    bad revision fails here, at start-up, and no job waits for a download. The COCO fallback
+    detector is the exception: Ultralytics fetches that small file when it first loads it.
     """
-    import torch  # noqa: PLC0415
+    for module in _ML_MODULES:
+        if find_spec(module) is None:
+            raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+    from futbol_eye.models.hf_download import hub_download, hub_snapshot  # noqa: PLC0415
 
-    torch.set_num_threads(1)
+    models = settings.models
+    resolve_models(models, hub_download)
+    hub_snapshot(models.siglip_repo, models.siglip_revision, _SIGLIP_FILES, models.cache_dir)
 
 
 def build_components(settings: Settings) -> PipelineComponents:

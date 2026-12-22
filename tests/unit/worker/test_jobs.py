@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -45,24 +43,15 @@ def redis() -> FakeRedis:
 
 
 @pytest.fixture(autouse=True)
-def runtime_calls(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> dict[str, int]:
-    """Fake settings loading and component building; count the builds."""
-    calls = {"load": 0, "build": 0}
-
-    def fake_load() -> Settings:
-        calls["load"] += 1
-        return settings
+def fake_runtime(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    """Fake settings loading and component building."""
 
     def fake_build(received: Settings) -> Any:
         assert received is settings
-        calls["build"] += 1
         return _FakeComponents()
 
-    monkeypatch.setattr(jobs, "load_settings", fake_load)
+    monkeypatch.setattr(jobs, "load_settings", lambda: settings)
     monkeypatch.setattr(jobs, "build_components", fake_build)
-    monkeypatch.setattr(jobs, "_settings", None)
-    monkeypatch.setattr(jobs, "_components", None)
-    return calls
 
 
 def _write_outputs(out_dir: Path) -> None:
@@ -130,20 +119,6 @@ def test_submit_then_succeeded_with_artifacts(
     video, out_dir, _, cfg = seen[0]
     assert (video, out_dir) == (upload, store.job_dir(JOB))
     assert cfg is settings.pipeline
-
-
-def test_components_and_settings_are_built_once(
-    redis: FakeRedis,
-    store: LocalArtifactStore,
-    monkeypatch: pytest.MonkeyPatch,
-    runtime_calls: dict[str, int],
-) -> None:
-    _fake_pipeline(monkeypatch)
-    service = _service(redis, store, is_async=False)
-    for job_id in (JOB, OTHER):
-        _upload(store, job_id)
-        service.submit(job_id)
-    assert runtime_calls == {"load": 1, "build": 1}
 
 
 def test_enqueue_options(redis: FakeRedis, store: LocalArtifactStore) -> None:
@@ -402,46 +377,6 @@ def test_cancel_job_vanishing_mid_call_still_cleans_store(
     _vanish(monkeypatch)
     assert service.cancel_or_delete(JOB) is True
     assert not store.job_dir(JOB).exists()
-
-
-@pytest.fixture
-def torch_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """A fake torch module, recording the thread counts it is given."""
-    counts: list[int] = []
-    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(set_num_threads=counts.append))
-    return counts
-
-
-def test_preload_limits_torch_to_one_thread_before_loading_the_models(
-    torch_threads: list[int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    at_build: list[int] = []
-
-    def build(_: Settings) -> Any:
-        at_build.extend(torch_threads)
-        return _FakeComponents()
-
-    monkeypatch.setattr(jobs, "build_components", build)
-    jobs.preload_components()
-    assert at_build == [1]
-
-
-def test_run_analysis_without_preload_keeps_the_torch_threads(
-    torch_threads: list[int], store: LocalArtifactStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _fake_pipeline(monkeypatch)
-    _upload(store)
-    jobs.run_analysis(JOB)
-    assert torch_threads == []
-
-
-@pytest.mark.usefixtures("torch_threads")
-def test_preload_components_builds_once_and_run_analysis_reuses_them(
-    runtime_calls: dict[str, int],
-) -> None:
-    jobs.preload_components()
-    jobs.preload_components()
-    assert runtime_calls == {"load": 1, "build": 1}
 
 
 def test_error_fallback_from_rq_result_hides_storage_paths(

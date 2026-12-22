@@ -19,8 +19,6 @@ def fake_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
     """The worker side: settings and components are faked, the pipeline writes dummy outputs."""
     monkeypatch.setattr(jobs, "load_settings", lambda: _current[0])
     monkeypatch.setattr(jobs, "build_components", lambda settings: object())
-    monkeypatch.setattr(jobs, "_settings", None)
-    monkeypatch.setattr(jobs, "_components", None)
 
     def fake(video: Path, out_dir: Path, components: Any, cfg: Any, progress: Any = None) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)

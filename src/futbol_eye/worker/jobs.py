@@ -21,11 +21,10 @@ from rq.exceptions import InvalidJobOperation, NoSuchJobError
 from rq.job import Job
 from rq.job import JobStatus as RqStatus
 
-from futbol_eye.components import build_components, limit_torch_threads
-from futbol_eye.config import QueueConfig, Settings, load_settings
+from futbol_eye.components import build_components
+from futbol_eye.config import QueueConfig, load_settings
 from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.pipeline.run import analyze_clip
-from futbol_eye.pipeline.types import PipelineComponents
 from futbol_eye.worker.store import UPLOAD_NAME, ArtifactStore, LocalArtifactStore
 
 _log = structlog.get_logger(__name__)
@@ -203,37 +202,6 @@ class JobService:
             pipe.execute()
 
 
-_settings: Settings | None = None
-_components: PipelineComponents | None = None
-
-
-def _get_settings() -> Settings:
-    """Settings, loaded once per worker process."""
-    global _settings  # noqa: PLW0603 - per-process cache
-    if _settings is None:
-        _settings = load_settings()
-    return _settings
-
-
-def _get_components(settings: Settings) -> PipelineComponents:
-    """Heavy components, built once per worker process from the same settings."""
-    global _components  # noqa: PLW0603 - per-process cache of the loaded models
-    if _components is None:
-        _components = build_components(settings)
-    return _components
-
-
-def preload_components() -> None:
-    """Load the settings and the models now, so the first job does not pay for it.
-
-    For the worker process only, which RQ forks for each job: torch must be limited to one
-    thread before any model is loaded, or inference hangs in the job process.
-    """
-    settings = _get_settings()
-    limit_torch_threads()
-    _get_components(settings)
-
-
 class _ProgressWriter:
     """Writes progress to `job.meta` only when it advanced by `step`; 1.0 is always written."""
 
@@ -275,15 +243,16 @@ def _short_error(exc: BaseException, job_dir: Path) -> str:
 def run_analysis(job_id: str) -> None:
     """Worker entry point: analyse the stored upload of `job_id`.
 
+    The models are loaded here, for every job: each one runs in a new process (ADR 0004).
     On any exception the partial artifacts are removed (the upload is kept, as the job TTL
     purge removes the whole directory) and the exception is re-raised so RQ marks the job
     failed.
     """
     job = get_current_job()
-    settings = _get_settings()
+    settings = load_settings()
     store = LocalArtifactStore(settings.storage.root)
     try:
-        components = _get_components(settings)
+        components = build_components(settings)
         writer = _ProgressWriter(job, settings.queue.progress_step)
         analyze_clip(
             store.upload_path(job_id),

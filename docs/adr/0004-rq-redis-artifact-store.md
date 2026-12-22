@@ -47,25 +47,39 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   failed-job registry entry), kept until the TTL, and the job stays visible as `stopped` in
   RQ's own tools until then. The worker may also recreate the job directory with partial
   outputs before it is killed; the purge removes it after the TTL.
-- The worker loads the models once, then RQ's `Worker` forks a process per job. Torch is limited
-  to one thread in the worker process before any model is loaded (`preload_components`).
-  - Cause: torch's Linux wheels use GNU OpenMP, whose thread pool does not survive a fork. If the
-    parent has run a parallel region, the first one in the child waits forever.
-  - Evidence: in the CI run of 2026-12-22 the first job of the compose stack stayed at progress 0.
-    A separate probe that preloads and forks in the same way had 2 torch threads before the fork
-    and hung in the same place, a tensor copy in the first Ultralytics predict.
-  - The limit is explicit code, not `OMP_NUM_THREADS`: Ultralytics defaults that variable to 1, yet
-    the probe still had 2 threads.
-  - Jobs keep their speed: Ultralytics sets the thread count from the CPUs at its first predict,
-    in the job process. `analyze` on the command line does not fork and is not limited.
-  - `tests/integration/test_worker_fork.py` runs every model in a forked child and guards this.
+- The worker is RQ's `SpawnWorker`: every job runs in a new Python process, which loads the models
+  itself. The worker process never loads them. At start-up it checks that the `ml` extra is
+  installed and downloads the pinned weights, so a bad setup fails at once and no job waits for a
+  download.
+  - Cause: RQ's default `Worker` forks a process per job, and the first design loaded the models
+    before the fork to share them. The OpenMP runtimes behind torch and numba do not support that:
+    their thread pools do not survive a fork.
+  - Evidence, both from CI on 2026-12-22. In the first run the job process hung at progress 0, in
+    a tensor copy in the first Ultralytics predict. In the second, with torch limited to one thread
+    before the fork, detection and keypoints worked. Then numba, which UMAP uses, ended the process
+    at 69.9 % with `fork() called from a process already using GNU OpenMP, this is unsafe`.
+  - Cost: every job loads the models again. A new process took 7.5 s to do so from a warm cache on
+    the CI runner, against minutes for the analysis. In return an idle worker holds no models in
+    memory.
+  - A job process inherits the environment but no Python state. It reads the settings again from
+    the same variables, and `JobWorker` sets up logging in it before the job runs.
 
 ## Alternatives considered
 
-- RQ's `SpawnWorker` starts a fresh interpreter per job, so no thread state is inherited, but it
-  reloads the models for every job. It is the fallback if the thread limit is not enough.
+- Keep the fork and limit the threads of each library before it. This was tried for torch, and numba
+  failed next. Every new or updated dependency could bring the problem back.
 - RQ's `SimpleWorker` runs jobs in the worker process. There is no job process to kill, so stopping
   a running job (`DELETE`) would not work.
+
+## Known limitations
+
+- `SpawnWorker` passes the Redis connection settings to the job process in its command line. A
+  password in `FUTBOL_EYE_QUEUE__REDIS_URL` is therefore visible in `ps` and `docker top` while a job
+  runs, to anyone who can list processes in the container or on its host. The Redis of the compose
+  stack has no password and is not published. Check this before pointing the worker at a shared
+  Redis.
+- A model file that downloads but cannot be used, such as one with unexpected classes, fails the
+  first job and not the start of the worker.
 
 ## Consequences
 

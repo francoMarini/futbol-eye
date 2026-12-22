@@ -13,7 +13,7 @@ x-app: &app
     - path: .env
       required: false
   # An init process forwards signals and reaps orphans. Without it Python is PID 1, where a
-  # SIGTERM that arrives before a handler is installed (while the worker loads models) is ignored.
+  # SIGTERM that arrives before a handler is installed (while the worker downloads weights) is ignored.
   init: true
   depends_on:
     redis:
