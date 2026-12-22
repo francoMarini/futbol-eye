@@ -62,6 +62,10 @@ disk, so uploads and outputs (an annotated MP4 is the large one) must not pile u
   - Cost: every job loads the models again. A new process took 7.5 s to do so from a warm cache on
     the CI runner, against minutes for the analysis. In return an idle worker holds no models in
     memory.
+  - Numba compiles UMAP's code on first use. With numba's default cache, inside the container, the
+    first job of each container spent 50 to 75 s before the analysis began, against 6 s for later
+    jobs (CI, 2026-12-22). `NUMBA_CACHE_DIR` is therefore on the models volume, which the workers
+    share: only the first job after an install or an update should compile.
   - A job process inherits the environment but no Python state. It reads the settings again from
     the same variables, and `JobWorker` sets up logging in it before the job runs.
 

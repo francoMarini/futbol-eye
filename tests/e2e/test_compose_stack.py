@@ -234,6 +234,12 @@ def test_submit_clip_and_get_artifacts(client: httpx2.Client, first_run: _Run) -
     assert files[ArtifactName.HEATMAP].startswith(b"\x89PNG\r\n\x1a\n")
 
 
+def test_compiled_code_is_cached_on_the_shared_volume(first_run: _Run) -> None:
+    """Otherwise the first job of every new worker container compiles UMAP's code again."""
+    cached = _compose("exec", "-T", "worker", "find", "/models/numba", "-name", "*.nbc")
+    assert cached
+
+
 def test_worker_takes_the_next_job_after_a_running_one_is_deleted(
     client: httpx2.Client, first_run: _Run
 ) -> None:

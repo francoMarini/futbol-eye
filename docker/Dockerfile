@@ -41,12 +41,16 @@ COPY --from=builder /opt/venv /opt/venv
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,from=wheel,source=/dist,target=/dist \
     uv pip install --no-cache --compile-bytecode --python /opt/venv/bin/python --no-deps /dist/*.whl
+# NUMBA_CACHE_DIR: numba (used by UMAP) compiles on first use, which takes the better part of a
+# minute. The default cache is inside the container, so each new one would compile again; on the
+# models volume the workers share it.
 # YOLO_AUTOINSTALL: Ultralytics must never pip-install packages into a running container.
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     FUTBOL_EYE_STORAGE__ROOT=/data \
     FUTBOL_EYE_MODELS__CACHE_DIR=/models \
     HF_HOME=/models/huggingface \
+    NUMBA_CACHE_DIR=/models/numba \
     YOLO_CONFIG_DIR=/home/app/.config \
     YOLO_AUTOINSTALL=false
 WORKDIR /app
