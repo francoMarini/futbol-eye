@@ -22,14 +22,11 @@ football clips into an annotated video, a summary and, with its experimental pit
 - Epochs: ${epochs} (early stopping patience ${patience})
 - Batch size: ${batch}
 - Seed: ${seed}
-- Horizontal flip probability (`fliplr`): ${fliplr}
-- Training run: ${wandb_url}
-
-W&B logs scalar metrics only; no dataset images are uploaded.
+- Horizontal flip probability (`fliplr`): ${fliplr}${training_run}
 
 ## Intended use
 
-The model detects players, goalkeepers, referees and the ball, or pitch keypoints, in broadcast football footage, for the FutbolEye pipeline. It is meant for portfolio and research use. Do not use it for betting, for surveillance of players, or for decisions about real people.
+The model ${intended_use} in broadcast football footage, for the FutbolEye pipeline. It is meant for portfolio and research use. Do not use it for betting, for surveillance of players, or for decisions about real people.
 
 ## Evaluation
 
@@ -48,7 +45,7 @@ Anyone who needs the frames has to get them from the source.
 
 ## Limitations
 
-- Broadcast footage only. Tactical and amateur camera setups were not tested.
+- The scores above cover broadcast footage only.
 - The dataset is small, so rare kits, lighting and camera angles may be handled poorly.
 - There is no ground truth for speed, so speeds computed downstream are unvalidated estimates.
 

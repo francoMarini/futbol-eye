@@ -206,7 +206,7 @@ def test_render_makes_the_gif_from_the_first_clip(env: _Env) -> None:
     assert env.invoke().exit_code == 0
 
     (gif,) = env.ffmpeg_calls()
-    assert gif[gif.index("-t") + 1] == "8"
+    assert gif[gif.index("-t") + 1] == "5"
     assert gif.index("-t") < gif.index("-i")
     assert gif[gif.index("-i") + 1] == str(env.out.resolve() / "clips" / "one" / "annotated.mp4")
     graph = gif[gif.index("-filter_complex") + 1]
@@ -428,6 +428,6 @@ def test_render_makes_the_gif_with_real_ffmpeg(env: _Env, monkeypatch: pytest.Mo
     gif = _probe(env.out / "demo.gif")
     (stream,) = gif["streams"]
     assert (stream["codec_name"], stream["width"], stream["height"]) == ("gif", 480, 270)
-    assert int(stream["nb_read_frames"]) == pytest.approx(80, abs=2)
-    assert float(gif["format"]["duration"]) == pytest.approx(8, abs=0.3)
+    assert int(stream["nb_read_frames"]) == pytest.approx(50, abs=2)
+    assert float(gif["format"]["duration"]) == pytest.approx(5, abs=0.3)
     assert b"NETSCAPE2.0" in (env.out / "demo.gif").read_bytes()  # loops

@@ -23,7 +23,23 @@ jobs:
       contents: read
       packages: write
     steps:
+      # The full history and all the tags, for the checks below.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Fails before the long image build. The tag without its "v" must be exactly the version in
+      # pyproject.toml, which a unit test keeps in the form X.Y.Z: there are no pre-releases.
+      - name: Check the tag
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version of pyproject.toml"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the commit of tag $GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
       - uses: ./.github/actions/build-image
         with:
           image: futbol-eye:ci
@@ -35,8 +51,12 @@ jobs:
       - name: Push version and latest tags
         run: |
           tags=("$GITHUB_REF_NAME")
-          # A pre-release such as v1.0.0-rc1 must not become latest.
-          if [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          # latest follows the highest vX.Y.Z tag, so a re-run for an older version, or an older
+          # version tagged late, does not move it. A higher tag pushed by mistake fails the check
+          # above but still counts here: it holds latest back until it is deleted.
+          highest=$(git tag --list 'v*' --sort=version:refname |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1)
+          if [[ $GITHUB_REF_NAME == "$highest" ]]; then
             tags+=(latest)
           fi
           for tag in "${tags[@]}"; do

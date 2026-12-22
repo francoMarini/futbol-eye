@@ -1,6 +1,6 @@
 [project]
 name = "futbol-eye"
-version = "0.1.0"
+version = "1.0.0"
 description = "Turns short broadcast football clips into an annotated video and a summary."
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -65,7 +65,7 @@ space = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33,<2"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

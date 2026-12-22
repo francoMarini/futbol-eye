@@ -11,6 +11,26 @@
   approach in `src/futbol_eye/teams/` (embed torso crops, reduce, cluster with KMeans, then
   vote per track) follows the one shown in that project. See ADR 0005. No code is copied.
 
+## Training data
+
+Both datasets are publicly available on Roboflow Universe under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Their frames come from the DFL Bundesliga
+Data Shootout on Kaggle, whose data is marked "Competition-Use Only": the CC BY 4.0 licence covers the
+annotations only. No training image is in this repository or next to the weights. See ADR 0002.
+
+- Detector: [football-players-detection-3zvbc](https://universe.roboflow.com/roboflow-jvuqo/football-players-detection-3zvbc)
+  by `roboflow-jvuqo`, version 20.
+- Pitch keypoints: [football-field-detection-f07vi](https://universe.roboflow.com/roboflow-jvuqo/football-field-detection-f07vi)
+  by `roboflow-jvuqo`, version 18.
+
+## Models
+
+- [Ultralytics YOLO26](https://github.com/ultralytics/ultralytics) (AGPL-3.0): `yolo26s.pt` and
+  `yolo26n-pose.pt` are the base weights of the two published models, and `yolo26n.pt` is the COCO
+  fallback detector.
+- [google/siglip-base-patch16-224](https://huggingface.co/google/siglip-base-patch16-224)
+  (Apache-2.0): embeds the shirt crops for the team assignment. It is used as published.
+
 ## Test fixture frames
 
 - `tests/fixtures/frames/frame_1.jpg`, `frame_2.jpg`, `frame_3.jpg`: three frames (seek times
@@ -51,9 +71,14 @@ repository. Attribution: "NK Nafta 1903".
 - `beltinci`: [2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas](https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
   Original source: [YouTube](https://www.youtube.com/watch?v=326-Rb493a8).
 
+`docs/assets/demo.gif`, the image in the README, is made from the `dob` segment: video by NK Nafta 1903,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), source linked above. Changes made: cut to
+5.5 s, scaled down to 480 px wide, converted to a GIF at 10 frames per second, with the analysis drawn on
+top.
+
 Changes made to each published segment: cut to 18 s from the 720p version on Commons, re-encoded
 with x264 (CRF 18), audio removed. In the demo, the analysis overlay will also be drawn on top.
-The segments are published on the strength of the licence on YouTube: on 2026-12-22 each page showed
+The segments and the GIF are published on the strength of the licence on YouTube: on 2026-12-22 each page showed
 "Creative Commons Attribution license (reuse allowed)". On the same day the Commons licence review
 was done for `ilirija` and `bravo` and still pending for `dob` and `beltinci`, with no deletion
-request on either page; re-check before publishing the demo.
+request on either page. The pending reviews are checked again before the demo page goes online.

@@ -1397,7 +1397,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
   - `class Manifest(BaseModel)`: `clips: list[ManifestClip]`, `generated_at`, `models`.
   - CLI `futbol-eye render-demo --catalog demo/clips.yaml --out build/space --sources DIR`. It
     checks every `DIR/<slug>.mp4` against its `sha256` before any model loads, analyses each clip,
-    writes `manifest.json`, and produces `demo.gif` (ffmpeg palettegen, 480 px wide, ~8 s, from the
+    writes `manifest.json`, and produces `demo.gif` (ffmpeg palettegen, 480 px wide, 5 s, from the
     first clip).
 - [ ] **Step 1: Write failing tests:**
   - `test_render_writes_manifest_and_assets`;

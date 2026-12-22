@@ -58,14 +58,36 @@ def test_card_has_intended_use_and_wandb_note(
     card = render_model_card(detect_cfg, detect_metrics, WANDB_URL)
     assert "## Intended use" in card
     assert "betting" in card
-    assert "no dataset images are uploaded" in card
+    assert f"(`fliplr`): 0.5\n- Training run: {WANDB_URL}\n\nW&B logs scalar metrics only" in card
+    assert "no dataset images are uploaded.\n\n## Intended use" in card
 
 
-def test_empty_wandb_url_renders_not_recorded(
+def test_card_without_a_wandb_url_does_not_mention_wandb(
     detect_cfg: TrainConfig, detect_metrics: DetectionMetrics
 ) -> None:
     card = render_model_card(detect_cfg, detect_metrics, "")
-    assert "- Training run: not recorded" in card
+    assert "W&B" not in card
+    assert "wandb" not in card.lower()
+    assert "Training run" not in card
+    assert "(`fliplr`): 0.5\n\n## Intended use" in card  # no gap where the lines were
+
+
+def test_each_task_has_its_own_intended_use(
+    detect_cfg: TrainConfig,
+    detect_metrics: DetectionMetrics,
+    pitch_cfg: TrainConfig,
+    pitch_metrics: PitchMetrics,
+) -> None:
+    detect = render_model_card(detect_cfg, detect_metrics, "")
+    pitch = render_model_card(pitch_cfg, pitch_metrics, "")
+    assert "The model detects players, goalkeepers, referees and the ball in broadcast" in detect
+    assert "pitch keypoints" not in detect
+    assert "The model finds pitch keypoints in broadcast" in pitch
+    assert "goalkeepers" not in pitch
+    for card in (detect, pitch):
+        assert "betting" in card
+        assert "were not tested" not in card
+        assert "- The scores above cover broadcast footage only." in card
 
 
 def test_template_is_packaged() -> None:

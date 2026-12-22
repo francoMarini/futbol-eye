@@ -6,6 +6,8 @@ repos:
       - id: trailing-whitespace
       - id: check-added-large-files
         args: ["--maxkb=2048"]
+        # The README image, kept under 5 MB by GIF_SECONDS in demo/render.py.
+        exclude: ^docs/assets/demo\.gif$
   - repo: local
     hooks:
       - id: ruff-check
