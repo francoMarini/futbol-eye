@@ -7,8 +7,6 @@ import pytest
 from futbol_eye.config import BgrColor, RenderConfig
 from futbol_eye.domain.types import KitColor
 from futbol_eye.render.palette import (
-    BALL_COLOR,
-    REFEREE_COLOR,
     bgr_to_hex,
     contrast_ratio,
     label_text_color,
@@ -31,11 +29,6 @@ def _lab(color: BgrColor) -> np.ndarray:
 
 def _difference(a: BgrColor, b: BgrColor) -> float:
     return float(np.linalg.norm(_lab(a) - _lab(b)))
-
-
-def test_palette_comes_from_render_config_defaults() -> None:
-    assert CFG.referee_color_bgr == REFEREE_COLOR
-    assert CFG.ball_color_bgr == BALL_COLOR
 
 
 def test_bgr_to_hex_swaps_channels() -> None:

@@ -10,11 +10,6 @@ from collections.abc import Mapping
 from futbol_eye.config import BgrColor, RenderConfig
 from futbol_eye.domain.types import KitColor
 
-_DEFAULTS = RenderConfig()
-
-REFEREE_COLOR: BgrColor = _DEFAULTS.referee_color_bgr
-BALL_COLOR: BgrColor = _DEFAULTS.ball_color_bgr
-
 # Colours of team 0 and team 1.
 TeamColors = tuple[BgrColor, BgrColor]
 

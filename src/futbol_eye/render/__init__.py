@@ -4,8 +4,6 @@ from futbol_eye.render.annotate import draw_frame, possession_bar_extents
 from futbol_eye.render.encode import H264Writer, build_ffmpeg_args
 from futbol_eye.render.heatmap_png import write_heatmap_png
 from futbol_eye.render.palette import (
-    BALL_COLOR,
-    REFEREE_COLOR,
     TeamColors,
     bgr_to_hex,
     team_colors,
@@ -24,8 +22,6 @@ from futbol_eye.render.schemas import (
 )
 
 __all__ = [
-    "BALL_COLOR",
-    "REFEREE_COLOR",
     "SCHEMA_VERSION",
     "ClipInfo",
     "H264Writer",
