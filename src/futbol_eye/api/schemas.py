@@ -14,7 +14,13 @@ class JobCreated(BaseModel):
 
 class JobStatusResponse(BaseModel):
     job_id: str
-    status: JobStatus
+    status: JobStatus = Field(
+        description=(
+            "Job state: `queued`, `running`, `succeeded` or `failed`. `cancelled` is reached "
+            "only by a job stopped outside the API (for example with RQ's own tools): "
+            "`DELETE` removes the job, which then answers 404."
+        )
+    )
     progress: float = Field(
         ge=0, le=100, description="Progress as a percentage from 0 to 100 (100 once succeeded)."
     )

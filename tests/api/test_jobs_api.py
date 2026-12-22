@@ -320,3 +320,10 @@ def test_openapi_lists_v1_routes(env: Env) -> None:
     assert set(paths["/v1/jobs/{job_id}/artifacts/{name}"]) == {"get"}
     assert "multipart/form-data" in paths["/v1/jobs"]["post"]["requestBody"]["content"]
     assert "202" in paths["/v1/jobs"]["post"]["responses"]
+
+
+def test_openapi_status_description_explains_cancelled(env: Env) -> None:
+    schema = env.client.get("/openapi.json").json()
+    status = schema["components"]["schemas"]["JobStatusResponse"]["properties"]["status"]
+    assert "cancelled" in status["description"]
+    assert "outside the API" in status["description"]
