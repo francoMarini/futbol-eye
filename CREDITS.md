@@ -71,9 +71,14 @@ repository. Attribution: "NK Nafta 1903".
 - `beltinci`: [2.SNL - 19. krog - 2018-19 - Nafta 1903 4-0 (2-0) Beltinci - 1. polčas](https://commons.wikimedia.org/wiki/File:2.SNL_-_19._krog_-_2018-19_-_Nafta_1903_4-0_(2-0)_Beltinci_-_1._pol%C4%8Das.webm), by NK Nafta 1903, CC BY 3.0.
   Original source: [YouTube](https://www.youtube.com/watch?v=326-Rb493a8).
 
+`docs/assets/demo.gif`, the image in the README, is made from the `dob` segment: video by NK Nafta 1903,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), source linked above. Changes made: cut to
+5.5 s, scaled down to 480 px wide, converted to a GIF at 10 frames per second, with the analysis drawn on
+top.
+
 Changes made to each published segment: cut to 18 s from the 720p version on Commons, re-encoded
 with x264 (CRF 18), audio removed. In the demo, the analysis overlay will also be drawn on top.
-The segments are published on the strength of the licence on YouTube: on 2026-12-22 each page showed
+The segments and the GIF are published on the strength of the licence on YouTube: on 2026-12-22 each page showed
 "Creative Commons Attribution license (reuse allowed)". On the same day the Commons licence review
 was done for `ilirija` and `bravo` and still pending for `dob` and `beltinci`, with no deletion
-request on either page; re-check before publishing the demo.
+request on either page. The pending reviews are checked again before the demo page goes online.

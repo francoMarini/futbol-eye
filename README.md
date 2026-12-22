@@ -12,7 +12,8 @@ is a typed Python library with a command line, an HTTP API and a job queue, and 
 
 ![Match clip with a box in the kit colour around each player, a magenta box around the referee and a white marker above the ball](docs/assets/demo.gif)
 
-*Nafta 1903 v Roltek Dob. Footage by NK Nafta 1903,
+*[Nafta 1903 v Roltek Dob](https://commons.wikimedia.org/wiki/File:2._SNL_-_27._krog_-_Nafta_1903_0-0_(0-0)_Roltek_Dob_-_1._pol%C4%8Das.webm).
+Footage by NK Nafta 1903,
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cut and shrunk, with the analysis drawn on
 top.*
 
@@ -96,6 +97,9 @@ more clips in parallel, but do not make a single clip faster. On a small machine
 the stack, and `docker compose down --volumes` also deletes the results and the downloaded weights.
 To change a setting, copy [`.env.example`](.env.example) to `.env`.
 
+Compose runs the `edge` image, which is the last build of `main`. Set `IMAGE_TAG=v1.0.0` to run the
+release instead.
+
 > [!NOTE]
 > The image is built for linux/amd64 only. An Apple Silicon Mac runs it under emulation.
 
@@ -104,6 +108,9 @@ To analyse one file without the service, install [uv](https://docs.astral.sh/uv/
 ```bash
 uv run --extra ml futbol-eye analyze clip.mp4 --out results
 ```
+
+On a Linux machine without a desktop this also needs the X11 and OpenGL system libraries, which the
+Docker image does without.
 
 ## API
 
@@ -118,7 +125,7 @@ The answer has a `job_id` and a `status_url`. Use the id to follow the job, down
 delete everything kept for it:
 
 ```bash
-JOB=<job_id>
+JOB=paste-the-id-here
 curl http://127.0.0.1:8000/v1/jobs/$JOB
 curl -O http://127.0.0.1:8000/v1/jobs/$JOB/artifacts/annotated.mp4
 curl -O http://127.0.0.1:8000/v1/jobs/$JOB/artifacts/stats.json
@@ -252,6 +259,11 @@ docs/        design decisions, training guide, specification
 
 - The rules for teams, referees and track switches were tuned on six clips from one club's channel. No
   separate clips were kept to test them, so expect more errors on other footage.
+- A ball marker drawn in grey is a guess between two detections. It can be away from the ball and give
+  possession to the wrong team.
+- A player can briefly have two boxes, or none.
+- People and objects at the edge of the pitch, such as coaches, ball kids and corner flags, can be taken
+  for players or referees.
 - Two teams in similar kits are not separated by colour.
 - A goalkeeper in the referee's colour is taken for a referee.
 - A track that moves to another player of the same team is not noticed, nor is a switch close to the
@@ -262,27 +274,38 @@ docs/        design decisions, training guide, specification
 
 ### Known errors of the demo, clip by clip
 
-- `dob`: a coach on the touchline is counted as a blue player.
-- `ilirija`: after the save, the ball marker sits on a shoe.
-- `bravo`: about 0.8 s in, the marker is on a shoe while the ball is at the bottom edge of the
-  picture. The assistant referee has no box at times.
-- `beltinci`: one blue player is labelled yellow for about the last second, a corner flag is drawn as
-  a referee, and ball kids are counted as players, in either team.
+- `dob`: in the first 6 s the marker is often a guess away from the ball, so possession there can go to
+  the wrong player or team. At 0.9 s and 2.5 s a blue player has the ball and the ring is under a yellow
+  one. In the first second some players have two boxes and two numbers, and a blue player on the ground
+  has none. A coach on the touchline is counted as a blue player, and people in orange bibs beyond the
+  far touchline are drawn as referees.
+- `ilirija`: from about 12 s the marker is on a shoe or a guess, so possession at the end is unreliable.
+  A corner flag and two ball kids are counted as yellow players. Around 10 s a yellow player is labelled
+  blue.
+- `bravo`: at about 1.8 s the marker jumps to a shoe while the ball is at the player's other foot. It is
+  also lost for moments in long passes. The assistant referee has no box at times.
+- `beltinci`: the marker misses the ball mostly in the last 6 s. A blue player is labelled yellow around
+  10 s and again for about the last second. Corner flags are drawn as referees. Ball kids and a person
+  beyond the touchline are counted as players, in either team.
 
-Six clips were tried and four are shown. The ball path was tuned on three of the six. The marker was
-checked by eye, with the prototype of the ball path, on still frames sampled from the clips:
+To see how often the marker is right, one still per second of each video was checked by eye. It counts
+as on the ball when a ball is visible right under it.
 
-| Clip | Used to tune the ball path | In the demo | Marker on the ball |
-|---|---|---|---|
-| `dob` | yes | yes | 13 of 14 |
-| `ilirija` | yes | yes | 8 of 10 |
-| `bilje` | yes | no | no count recorded |
-| `bravo` | no | yes | 8 of 10 |
-| `beltinci` | no | yes | 11 of 11 |
-| `sampion` | no | no | 6 of 11 |
+| Clip | Marker on the ball |
+|---|---|
+| `dob` | 14 of 18 |
+| `ilirija` | 10 of 18 |
+| `bravo` | 14 of 18 |
+| `beltinci` | 11 of 18 |
+| **all** | **49 of 72** |
 
-On the three clips not used for tuning, that is 25 of 32. It is a small sample and not a measured
-accuracy. Most errors are shoes, when the ball is held or out of sight.
+In the other 23 stills the marker is on a shoe or another object (8), away from any visible ball (14,
+some of them with the ball hidden by a player) or not drawn (1).
+
+Six clips were tried and four are shown. The ball path was tuned on `dob`, `ilirija` and `bilje`. An
+earlier check of the prototype on the three other clips gave a better figure, 25 of 32, with `sampion`
+the weakest at 6 of 11 ([ADR 0006](docs/adr/0006-detection-tracking-split.md)). Both checks are small
+samples and not a measured accuracy.
 
 ### The pitch model is off by default
 
