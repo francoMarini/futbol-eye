@@ -17,7 +17,7 @@ from pathlib import Path
 import cv2
 
 from futbol_eye.config import Settings
-from futbol_eye.demo.catalog import DemoClip
+from futbol_eye.demo.catalog import SOURCE_SUFFIX, DemoClip
 from futbol_eye.demo.manifest import Manifest, ManifestClip
 from futbol_eye.io.frame_rate import check_constant_frame_rate
 from futbol_eye.io.video import InvalidVideoError, iter_frames, probe
@@ -27,7 +27,6 @@ MANIFEST_NAME = "manifest.json"
 GIF_NAME = "demo.gif"
 CLIPS_DIR = "clips"
 POSTER_NAME = "poster.jpg"
-SOURCE_SUFFIX = ".webm"
 # The segments the owner approved were cut at this size and quality.
 CUT_HEIGHT = 720
 CUT_PRESET = "veryfast"

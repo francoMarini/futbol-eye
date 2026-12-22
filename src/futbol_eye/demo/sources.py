@@ -1,7 +1,7 @@
 """Download the part of each source video that the demo needs (imports ``httpx2``, ``ml`` extra).
 
 Wikimedia answered 429 to unbounded requests from CI runners, so the file is asked for in byte
-ranges, one at a time and with a pause before each. A refusal is final: trying again would only
+ranges, one at a time and with a pause between them. A refusal is final: trying again would only
 add to the load that caused it.
 """
 
@@ -13,8 +13,7 @@ from typing import BinaryIO
 
 import httpx2
 
-from futbol_eye.demo.catalog import DemoClip
-from futbol_eye.demo.render import SOURCE_SUFFIX
+from futbol_eye.demo.catalog import SOURCE_SUFFIX, DemoClip
 
 RANGE_BYTES = 50_000_000
 PAUSE_S = 6.0
@@ -46,7 +45,10 @@ def _https_only(request: httpx2.Request) -> None:
 
 
 class _PacedClient:
-    """Pauses before every request but the first."""
+    """Pauses before each request of this module but the first.
+
+    The requests that follow a redirect are made by `httpx2` and have no pause of their own.
+    """
 
     def __init__(self, client: httpx2.Client, sleep: Callable[[float], None]) -> None:
         self._client = client

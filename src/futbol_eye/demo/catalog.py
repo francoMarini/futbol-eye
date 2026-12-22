@@ -14,6 +14,8 @@ from pydantic import (
     model_validator,
 )
 
+# The source of a clip is saved as `<slug>` and this suffix.
+SOURCE_SUFFIX = ".webm"
 MIN_CLIP_S = 15.0
 MAX_CLIP_S = 20.0
 MAX_SLUG_LENGTH = 64

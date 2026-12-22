@@ -37,3 +37,16 @@ def test_subpackages_reexport_public_api_without_heavy_imports() -> None:
     for name, (exported, missing) in report.items():
         assert exported, f"futbol_eye.{name} has no __all__"
         assert missing == [], f"futbol_eye.{name}.__all__ lists missing names {missing}"
+
+
+def test_the_source_download_imports_neither_opencv_nor_the_pipeline() -> None:
+    code = (
+        "import json, sys\n"
+        "import futbol_eye.demo.sources\n"
+        "names = ('cv2', 'futbol_eye.pipeline', 'futbol_eye.demo.render')\n"
+        "print(json.dumps([m for m in names if m in sys.modules]))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout) == []

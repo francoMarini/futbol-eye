@@ -46,16 +46,17 @@ def _clip(slug: str = "one") -> DemoClip:
 
 
 class _Server(ThreadingHTTPServer):
-    """Serves BODY in ranges. Tests change the answers through the attributes."""
+    """Serves `body` in ranges. Tests change the answers through the attributes."""
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
+        self.body = BODY
         self.log: list[tuple[str, str, str | None]] = []  # method, path, Range
         self.agents: set[str | None] = set()
         self.status: dict[int, int] = {}  # request number -> status to answer with
         self.redirect_to: str | None = None
         self.content_range: str | None = None
-        self.head_length: str | None = str(len(BODY))
+        self.head_length: str | None = None  # announced instead of the real size
         self.cut_short_at: int | None = None  # request number whose body is truncated
         self.announce_cut = False  # whether Content-Length tells the truncated size
 
@@ -89,14 +90,16 @@ class _Handler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         if not self._begin():
             length = self.server.head_length
-            self._answer(200, {} if length is None else {"Content-Length": length})
+            if length is None:
+                length = str(len(self.server.body))
+            self._answer(200, {"Content-Length": length} if length else {})
 
     def do_GET(self) -> None:
         if self._begin():
             return
         first, last = (int(n) for n in self.headers["Range"].removeprefix("bytes=").split("-"))
-        body = BODY[first : last + 1]
-        actual = f"bytes {first}-{last}/{len(BODY)}"
+        body = self.server.body[first : last + 1]
+        actual = f"bytes {first}-{last}/{len(self.server.body)}"
         announced = len(body)
         if self.server.cut_short_at == len(self.server.log):
             body = body[:10]
@@ -171,6 +174,28 @@ def test_only_the_needed_part_is_fetched_in_sequential_ranges(
     assert [path.name for path in out.iterdir()] == ["one.webm"]
 
 
+def test_a_download_smaller_than_one_range_takes_one_request(
+    server: _Server, tmp_path: Path
+) -> None:
+    server.body = BODY[:100]  # 60 % and EXTRA are 90 bytes
+    _fetch(server, tmp_path)
+    assert [asked for _method, _path, asked in server.log] == [None, "bytes=0-89"]
+    assert (tmp_path / "one.webm").read_bytes() == BODY[:90]
+
+
+@pytest.mark.parametrize(
+    ("size", "last_range"), [(60, "bytes=0-59"), (100, "bytes=0-99"), (512, "bytes=500-511")]
+)
+def test_a_download_can_go_to_the_last_byte_of_the_file(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, last_range: str
+) -> None:
+    monkeypatch.setattr(sources, "EXTRA_BYTES", size)
+    server.body = BODY[:size]
+    _fetch(server, tmp_path)
+    assert server.log[-1][2] == last_range
+    assert (tmp_path / "one.webm").read_bytes() == BODY[:size]
+
+
 def test_there_is_a_pause_between_all_requests_also_between_clips(
     server: _Server, tmp_path: Path
 ) -> None:
@@ -214,8 +239,8 @@ def test_an_unexpected_content_range_stops(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("length", [None, "0"])
-def test_a_missing_size_stops(server: _Server, tmp_path: Path, length: str | None) -> None:
+@pytest.mark.parametrize("length", ["", "0"])  # "": no Content-Length at all
+def test_a_missing_size_stops(server: _Server, tmp_path: Path, length: str) -> None:
     server.head_length = length
     with pytest.raises(SourceFetchError, match=r"clip one: .*size"):
         _fetch(server, tmp_path)
