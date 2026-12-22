@@ -67,9 +67,10 @@ class TrackingConfig(_Frozen):
     switch_min_side_s: PositiveFloat = Field(
         default=0.6,
         description=(
-            "Shortest time in a kit colour, before and after, for a track to be split where its "
-            "shirt changes, s (only boxes in a kit of the clip count). Tuned on six broadcast "
-            "clips."
+            "Shortest side of a track split where its shirt changes, in boxes that show a kit of "
+            "the clip, s. Up to 30% of a side may be in another kit (switch_min_side_share), so "
+            "a switch seen for about 0.42 s can still split, a few frames off. Tuned on six "
+            "broadcast clips."
         ),
     )
     switch_min_side_share: float = Field(

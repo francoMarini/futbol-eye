@@ -267,9 +267,14 @@ values below are initial defaults.
   - The change point maximises the sum of the two sides' majority counts, with at least 0.6 s of
     voting boxes per side (ties: the earliest). The track is split there if the two majority colours
     differ and each covers at least 70% of its side. Each part is searched again.
+  - The 0.6 s is not a strict minimum: up to 30% of a side may be in another kit, so a switch seen
+    for about 0.42 s can still split, a few frames off.
   - The first part keeps the id, later parts get new ones. A part starts at its first voting box.
   - This is a heuristic tuned on six clips. It cannot see switches between two people of the same
     team, and can miss a switch near the end of a track or a visit to another person and back.
+    A goalkeeper's shirt is normally not one of the clip's kits, so his boxes abstain and a switch
+    between him and a player is not seen; the same holds for a referee whom the detector almost
+    never reads as one.
 
 ### 7.3 Team assignment
 

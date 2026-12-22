@@ -28,6 +28,10 @@ def test_two_switches() -> None:
     assert _switches([BLUE] * 80 + [YELLOW] * 60 + [BLACK] * 20) == [80, 140]
 
 
+def test_part_before_a_switch_is_searched_again() -> None:
+    assert _switches([BLUE] * 20 + [YELLOW] * 60 + [BLACK] * 80) == [20, 80]
+
+
 def test_switch_there_and_back() -> None:
     assert _switches([BLUE] * 80 + [YELLOW] * 60 + [BLUE] * 20) == [80, 140]
 
@@ -55,7 +59,7 @@ def test_short_flicker_does_not_split() -> None:
         (10, None),
     ],
 )
-def test_each_side_needs_the_shortest_time(frames: int, cut: int | None) -> None:
+def test_short_side_may_borrow_boxes_of_the_other_kit(frames: int, cut: int | None) -> None:
     n = 60 + frames
     assert _switches([BLUE] * 60 + [YELLOW] * frames) == ([] if cut is None else [cut])
     assert _switches([YELLOW] * frames + [BLUE] * 60) == ([] if cut is None else [n - cut])

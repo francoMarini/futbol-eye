@@ -55,9 +55,12 @@ touches one file. Ids restart after every scene cut, so per-track statistics are
 segment, not per real player.
 
 Splitting on shirt colour is a heuristic tuned on six clips. It cannot see a switch between two
-people of the same team. It also misses a switch close to the start or end of a track, and can
-miss a visit to another person and back, because one change point must leave a clear majority on
-both sides. Where the second part is a little shorter than `switch_min_side_s`, the split falls a
-few frames off the switch. If both teams read as the same colour, the second most common colour is
-not a team's kit, and may be shade. The cost is one small crop per box in pass 1: under half a
-millisecond per 720p frame on a laptop.
+people of the same team. A goalkeeper's shirt is normally not one of the clip's kits, so his boxes
+abstain and a switch between him and a player is not seen; the same holds for a referee whom the
+detector almost never reads as one. The heuristic also misses a switch close to the start or end
+of a track, and can miss a visit to another person and back, because one change point must leave a
+clear majority on both sides. `switch_min_side_s` is not a strict minimum for either part: up to
+30% of a side may be in another kit, so a switch seen for about 0.42 s, before or after it, can
+still split the track, a few frames off. If both teams read as the same colour, the second most
+common colour is not a team's kit, and may be shade. The cost is one small crop per box in pass 1:
+under half a millisecond per 720p frame on a laptop.
