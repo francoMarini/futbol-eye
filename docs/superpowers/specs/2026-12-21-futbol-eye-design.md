@@ -309,7 +309,7 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
   timers.
 - **Degraded mode:** with no reliable homography the pipeline still completes. Radar positions,
   speed and pitch-space metrics are omitted for those frames, and the job does not fail. This
-  is a tested state, also used by the pre-weights e2e fallback (§11).
+  is a tested state.
 
 ### 7.6 Metrics
 
