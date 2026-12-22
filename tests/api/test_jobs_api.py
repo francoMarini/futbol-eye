@@ -381,6 +381,12 @@ def test_openapi_does_not_promise_every_artifact(env: Env) -> None:
     assert "only when the job ran the pitch model" in links["description"]
 
 
+def test_openapi_says_where_the_team_colours_are(env: Env) -> None:
+    spec = env.client.get("/openapi.json").json()
+    links = spec["components"]["schemas"]["JobStatusResponse"]["properties"]["artifacts"]
+    assert "`team_colors`" in links["description"]
+
+
 def test_openapi_status_description_explains_cancelled(env: Env) -> None:
     schema = env.client.get("/openapi.json").json()
     status = schema["components"]["schemas"]["JobStatusResponse"]["properties"]["status"]

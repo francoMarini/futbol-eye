@@ -269,6 +269,11 @@ values below are initial defaults.
 - **Goalkeepers:** assigned to the team whose players' pitch centroid is nearest. This falls
   back to image-space centroids when the homography is unavailable.
 - **Referees:** excluded by class.
+- **Kit colour:** each team gets a named kit colour (black, white, red, orange, yellow, green,
+  blue or purple).
+  - Every torso crop of an outfield player votes with the median colour of its centre, mapped to
+    the nearest name in HSV. The edge of the crop is left out: it holds grass and the head.
+  - The most voted name wins. Goalkeepers do not vote. Team numbers do not depend on it.
 - **Tests:** an injected fake embedder makes CI deterministic and avoids the ~800 MB SigLIP
   download in unit tests.
 
@@ -354,9 +359,19 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
 | Artifact | Content |
 |---|---|
 | `annotated.mp4` | H.264 via ffmpeg. Team-coloured boxes, track ID, speed label under each player (or empty), a triangle above the ball (dimmer where interpolated), a ring on the ground under the player who has the ball in that frame (none during a pass), and a possession bar |
-| `radar.json` | Only with the pitch model. Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. Schema versioned and validated with pydantic |
-| `stats.json` | Per player: team, visible time, and distance and max speed (null without the pitch model). Per team: possession %. Clip metadata, pipeline and model revisions |
+| `radar.json` | Only with the pitch model. Per frame: timestamp, player positions (track ID, team, role), ball position with the interpolated flag, camera trapezoid, homography status. The team colours of `stats.json`. Schema versioned and validated with pydantic |
+| `stats.json` | Per player: team, visible time, and distance and max speed (null without the pitch model). Per team: possession % and colour (`team_colors`, `#rrggbb`). Clip metadata, pipeline and model revisions |
 | `heatmap.png` | Only with the pitch model. Per-team heatmaps on a pitch drawing |
+
+**Colours:**
+
+- Boxes, labels, the possessor ring and the possession bar use the team's colour: one display
+  colour per kit colour name (§7.3), close to the shirt and readable on grass. Black kits are
+  drawn light grey and green kits bright mint.
+- If both teams get the same name, or a team has no crop, both use a fixed pair: blue for team 0
+  and red for team 1.
+- Referees are magenta, which no kit colour is drawn in.
+- Label text is dark or light, whichever contrasts more with the box colour.
 
 ## 8. Service (API and workers)
 
@@ -405,7 +420,7 @@ When it is off the pipeline runs as in the degraded mode below for the whole cli
   - a note that possession is estimated from distances in the image.
 - **Style:** a sober dark "sports broadcast graphics" look:
   - anthracite background;
-  - team colours matching the annotated video;
+  - team colours matching the annotated video, read from `team_colors` in `stats.json`;
   - tabular numerals in the stats;
   - no decorative animation.
 - **Mockup gate:** before implementing the Space, the builder produces a visual mockup with

@@ -28,6 +28,19 @@ class Role(StrEnum):
     REFEREE = "referee"
 
 
+class KitColor(StrEnum):
+    """The named shirt colours a team can be drawn in."""
+
+    BLACK = "black"
+    WHITE = "white"
+    RED = "red"
+    ORANGE = "orange"
+    YELLOW = "yellow"
+    GREEN = "green"
+    BLUE = "blue"
+    PURPLE = "purple"
+
+
 class HomographyStatus(StrEnum):
     RELIABLE = "reliable"
     HELD = "held"

@@ -20,6 +20,7 @@ from futbol_eye.pitch.model import PitchModel
 from futbol_eye.render.annotate import draw_frame
 from futbol_eye.render.encode import H264Writer
 from futbol_eye.render.heatmap_png import write_heatmap_png
+from futbol_eye.render.palette import TeamColors, bgr_to_hex
 from futbol_eye.render.schemas import (
     ClipInfo,
     ModelsInfo,
@@ -74,6 +75,7 @@ def render_video(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
                     bool(analysis.ball.interpolated[i]),
                     analysis.ball_owners[i],
                     shares,
+                    analysis.team_colors,
                     cfg.render,
                 )
             )
@@ -93,6 +95,11 @@ def _polygon(poly: FloatArray | None) -> Polygon | None:
         return None
     p = [(float(x), float(y)) for x, y in poly]
     return (p[0], p[1], p[2], p[3])
+
+
+def _hex_colors(colors: TeamColors) -> tuple[str, str]:
+    first, second = colors
+    return bgr_to_hex(first), bgr_to_hex(second)
 
 
 def radar_doc(scan: Scan, analysis: Analysis, pitch: PitchModel, fps: float) -> RadarDoc:
@@ -131,7 +138,10 @@ def radar_doc(scan: Scan, analysis: Analysis, pitch: PitchModel, fps: float) -> 
             )
         )
     return RadarDoc(
-        fps=fps, pitch=PitchSize(length_m=pitch.length_m, width_m=pitch.width_m), frames=frames
+        fps=fps,
+        pitch=PitchSize(length_m=pitch.length_m, width_m=pitch.width_m),
+        team_colors=_hex_colors(analysis.team_colors),
+        frames=frames,
     )
 
 
@@ -165,6 +175,7 @@ def stats_doc(
         analysis.stats,
         clip=clip,
         models=ModelsInfo.model_validate(dict(model_revisions)),
+        team_colors=_hex_colors(analysis.team_colors),
         pipeline_version=__version__,
         processing_seconds=processing_seconds,
     )

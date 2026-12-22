@@ -14,6 +14,14 @@ SCHEMA_VERSION: Literal["1"] = "1"
 Point = tuple[float, float]
 Polygon = Annotated[tuple[Point, Point, Point, Point], Field(description="4 [x, y] points")]
 
+HexColor = Annotated[
+    str, Field(pattern=r"^#[0-9a-f]{6}$", description="CSS colour, lower case #rrggbb")
+]
+TeamHexColors = Annotated[
+    tuple[HexColor, HexColor],
+    Field(description="Colours of team 0 and team 1 in the annotated video"),
+]
+
 
 class _Doc(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="forbid", frozen=True)
@@ -56,6 +64,7 @@ class RadarDoc(_Doc):
     schema_version: Literal["1"] = SCHEMA_VERSION
     fps: PositiveFloat
     pitch: PitchSize
+    team_colors: TeamHexColors
     frames: list[RadarFrame]
 
 
@@ -99,15 +108,17 @@ class StatsDoc(_Doc):
     pipeline_version: str
     tracks: list[TrackDoc]
     possession: dict[int, float]
+    team_colors: TeamHexColors
     processing_seconds: NonNegativeFloat
 
     @classmethod
-    def from_clip_stats(
+    def from_clip_stats(  # noqa: PLR0913 - one argument per part of the document
         cls,
         stats: ClipStats,
         *,
         clip: ClipInfo,
         models: ModelsInfo,
+        team_colors: tuple[str, str],
         pipeline_version: str,
         processing_seconds: float,
     ) -> Self:
@@ -127,6 +138,7 @@ class StatsDoc(_Doc):
                 for t in stats.tracks
             ],
             possession=dict(stats.possession),
+            team_colors=team_colors,
             processing_seconds=processing_seconds,
         )
 

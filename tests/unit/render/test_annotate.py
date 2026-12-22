@@ -1,11 +1,12 @@
 import numpy as np
 import pytest
 
-from futbol_eye.config import RenderConfig
+from futbol_eye.config import BgrColor, RenderConfig
 from futbol_eye.domain.types import Role, Tracks
 from futbol_eye.render.annotate import draw_frame, possession_bar_extents
 
 CFG = RenderConfig()
+TEAM_COLORS = (CFG.kit_colors_bgr.yellow, CFG.kit_colors_bgr.purple)
 NO_BALL = np.full(2, np.nan)
 BACKGROUND = 30
 
@@ -39,6 +40,7 @@ def _draw(  # noqa: PLR0913, PLR0917
         interpolated,
         owner,
         possession or {},
+        TEAM_COLORS,
         CFG,
     )
 
@@ -77,7 +79,7 @@ def test_draw_frame_does_not_mutate_input() -> None:
 def test_box_drawn_in_team_colour() -> None:
     out = _draw(_frame(), _tracks(), {1: 1})
     # Left edge of the box, mid height. Team 1 colour is the second palette entry.
-    assert tuple(out[100, 100]) == CFG.team_colors_bgr[1]
+    assert tuple(out[100, 100]) == TEAM_COLORS[1]
 
 
 def test_two_players_each_get_their_team_colour() -> None:
@@ -88,11 +90,11 @@ def test_two_players_each_get_their_team_colour() -> None:
         track_ids=np.array([1, 2]),
     )
     out = _draw(_frame(), tracks, {1: 0, 2: 1})
-    assert tuple(out[60, 10]) == CFG.team_colors_bgr[0]
-    assert tuple(out[60, 200]) == CFG.team_colors_bgr[1]
+    assert tuple(out[60, 10]) == TEAM_COLORS[0]
+    assert tuple(out[60, 200]) == TEAM_COLORS[1]
     swapped = _draw(_frame(), tracks, {1: 1, 2: 0})
-    assert tuple(swapped[60, 10]) == CFG.team_colors_bgr[1]
-    assert tuple(swapped[60, 200]) == CFG.team_colors_bgr[0]
+    assert tuple(swapped[60, 10]) == TEAM_COLORS[1]
+    assert tuple(swapped[60, 200]) == TEAM_COLORS[0]
 
 
 def test_unknown_team_uses_referee_colour() -> None:
@@ -113,7 +115,7 @@ def test_ball_box_is_not_drawn_as_box() -> None:
 
 def test_no_tracks_still_draws_possession() -> None:
     out = _draw(_frame(), Tracks.empty(), possession={0: 1.0})
-    assert tuple(out[-1, 0]) == CFG.team_colors_bgr[0]
+    assert tuple(out[-1, 0]) == TEAM_COLORS[0]
 
 
 def _speed_region(img: np.ndarray) -> np.ndarray:
@@ -164,6 +166,18 @@ def test_referee_and_unassigned_tracks_get_an_id_label() -> None:
         assert not np.array_equal(_id_region(out), _id_region(frame))
 
 
+def test_label_text_is_dark_on_a_light_box_and_light_on_a_dark_one() -> None:
+    def brightness(color: BgrColor) -> tuple[int, int]:
+        """Darkest and brightest value in the id label drawn on a box of `color`."""
+        colors = (color, color)
+        out = draw_frame(_frame(), _tracks(), {1: 0}, {}, NO_BALL, False, None, {}, colors, CFG)
+        label = out[36:48, 124:136]  # inside the label, clear of its edges
+        return int(label.min()), int(label.max())
+
+    assert brightness((245, 245, 245))[0] < 100
+    assert brightness((90, 90, 90))[1] > 200
+
+
 def test_label_only_for_tracks_with_speed() -> None:
     tracks = Tracks(
         xyxy=np.array([[10.0, 10.0, 50.0, 90.0], [200.0, 10.0, 240.0, 90.0]]),
@@ -194,8 +208,8 @@ def test_possession_bar_proportional() -> None:
     frame = _frame(360, 640)
     out = _draw(frame, Tracks.empty(), possession={0: 0.6, 1: 0.4})
     row = out[-1]
-    w0 = int((row == np.array(CFG.team_colors_bgr[0])).all(axis=1).sum())
-    w1 = int((row == np.array(CFG.team_colors_bgr[1])).all(axis=1).sum())
+    w0 = int((row == np.array(TEAM_COLORS[0])).all(axis=1).sum())
+    w1 = int((row == np.array(TEAM_COLORS[1])).all(axis=1).sum())
     assert w0 + w1 == 640
     assert abs(w0 / w1 - 0.6 / 0.4) < 0.02
     assert abs(w0 - 640 * 0.6) <= 1
@@ -267,8 +281,8 @@ def test_ball_must_be_one_point(shape: tuple[int, ...]) -> None:
 @pytest.mark.parametrize(
     ("role", "teams", "color"),
     [
-        (Role.PLAYER, {1: 0}, CFG.team_colors_bgr[0]),
-        (Role.GOALKEEPER, {1: 1}, CFG.team_colors_bgr[1]),
+        (Role.PLAYER, {1: 0}, TEAM_COLORS[0]),
+        (Role.GOALKEEPER, {1: 1}, TEAM_COLORS[1]),
         (Role.PLAYER, {}, CFG.referee_color_bgr),
     ],
 )

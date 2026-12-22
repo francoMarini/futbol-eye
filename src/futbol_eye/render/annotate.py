@@ -24,6 +24,7 @@ from numpy.typing import NDArray
 
 from futbol_eye.config import BgrColor, RenderConfig
 from futbol_eye.domain.types import XY_DIMS, FloatArray, Role, Tracks
+from futbol_eye.render.palette import TeamColors, label_text_color
 
 # Frame height the base sizes below are tuned for, px.
 _REFERENCE_HEIGHT = 720
@@ -54,17 +55,20 @@ def _sv_color(bgr: BgrColor) -> sv.Color:
     return sv.Color(r=bgr[2], g=bgr[1], b=bgr[0])
 
 
-def _box_color(role: Role, team: int | None, cfg: RenderConfig) -> BgrColor:
-    if role is Role.REFEREE or team is None or not 0 <= team < len(cfg.team_colors_bgr):
+def _box_color(
+    role: Role, team: int | None, team_colors: TeamColors, cfg: RenderConfig
+) -> BgrColor:
+    if role is Role.REFEREE or team is None or not 0 <= team < len(team_colors):
         return cfg.referee_color_bgr
-    return cfg.team_colors_bgr[team]
+    return team_colors[team]
 
 
-def _draw_boxes(
+def _draw_boxes(  # noqa: PLR0913, PLR0917 - private helper, one argument per input
     scene: NDArray[np.uint8],
     tracks: Tracks,
     teams: Mapping[int, int],
     speeds_kmh: Mapping[int, float],
+    team_colors: TeamColors,
     cfg: RenderConfig,
 ) -> None:
     height = scene.shape[0]
@@ -73,7 +77,7 @@ def _draw_boxes(
     if len(shown) == 0:
         return
     colors = [
-        _box_color(role, teams.get(int(tid)), cfg)
+        _box_color(role, teams.get(int(tid)), team_colors, cfg)
         for role, tid in zip(shown.roles, shown.track_ids, strict=True)
     ]
     dets = sv.Detections(xyxy=shown.xyxy, tracker_id=shown.track_ids)
@@ -117,10 +121,14 @@ def _draw_labels(  # noqa: PLR0913, PLR0917 - private helper, one argument per l
     position: sv.Position,
     cfg: RenderConfig,
 ) -> None:
-    """Draw one text label per box at `position`, on a background of the box colour."""
+    """Draw one text label per box at `position`, on a background of the box colour.
+
+    The text is dark or light, whichever reads better on that background.
+    """
     height = scene.shape[0]
     sv.LabelAnnotator(
         color=sv.ColorPalette([_sv_color(c) for c in colors]),
+        text_color=sv.ColorPalette([_sv_color(label_text_color(c, cfg)) for c in colors]),
         color_lookup=sv.ColorLookup.INDEX,
         text_scale=cfg.label_font_scale * height / _REFERENCE_HEIGHT,
         text_thickness=_scaled(_LABEL_THICKNESS, height),
@@ -129,11 +137,12 @@ def _draw_labels(  # noqa: PLR0913, PLR0917 - private helper, one argument per l
     ).annotate(scene, sv.Detections(xyxy=xyxy), labels=labels)
 
 
-def _draw_owner_ring(
+def _draw_owner_ring(  # noqa: PLR0913, PLR0917 - private helper, one argument per input
     scene: NDArray[np.uint8],
     tracks: Tracks,
     teams: Mapping[int, int],
     owner_id: int | None,
+    team_colors: TeamColors,
     cfg: RenderConfig,
 ) -> None:
     """Draw a flat ellipse at the owner's feet; nothing when the owner has no box here."""
@@ -149,7 +158,7 @@ def _draw_owner_ring(
             0,
             0,
             _FULL_TURN_DEG,
-            _box_color(role, teams.get(int(tid)), cfg),
+            _box_color(role, teams.get(int(tid)), team_colors, cfg),
             _scaled(_RING_THICKNESS, scene.shape[0]),
             cv2.LINE_AA,
         )
@@ -195,16 +204,17 @@ def possession_bar_extents(
 
 
 def _draw_possession(
-    scene: NDArray[np.uint8], possession: Mapping[int, float], cfg: RenderConfig
+    scene: NDArray[np.uint8],
+    possession: Mapping[int, float],
+    team_colors: TeamColors,
+    cfg: RenderConfig,
 ) -> None:
     height, width = scene.shape[:2]
     bar_h = max(_MIN_PX, round(height * cfg.possession_bar_height_fraction))
     top = height - bar_h
-    for team, (x0, x1) in enumerate(
-        possession_bar_extents(width, possession, len(cfg.team_colors_bgr))
-    ):
+    for team, (x0, x1) in enumerate(possession_bar_extents(width, possession, len(team_colors))):
         if x1 > x0:
-            scene[top:height, x0:x1] = cfg.team_colors_bgr[team]
+            scene[top:height, x0:x1] = team_colors[team]
 
 
 def draw_frame(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
@@ -216,18 +226,20 @@ def draw_frame(  # noqa: PLR0913, PLR0917 - signature fixed by the plan
     ball_interpolated: bool,
     owner_id: int | None,
     possession: Mapping[int, float],
+    team_colors: TeamColors,
     cfg: RenderConfig,
 ) -> NDArray[np.uint8]:
     """Return a new annotated copy of a BGR `frame`; the input is never modified.
 
     `ball_xy` is the ball centre in this frame, shape (2,), NaN when there is no ball.
     `owner_id` is the track id of the player who has the ball in this frame, or None.
+    `team_colors` are the colours of teams 0 and 1: boxes, labels, ring and possession bar.
     """
     if frame.ndim != _FRAME_NDIM or frame.shape[2] != _BGR_CHANNELS or frame.dtype != np.uint8:
         raise ValueError(f"frame must be uint8 (H, W, 3), got {frame.dtype} {frame.shape}")
     scene = np.ascontiguousarray(frame).copy()
-    _draw_owner_ring(scene, tracks, teams, owner_id, cfg)
-    _draw_boxes(scene, tracks, teams, speeds_kmh, cfg)
+    _draw_owner_ring(scene, tracks, teams, owner_id, team_colors, cfg)
+    _draw_boxes(scene, tracks, teams, speeds_kmh, team_colors, cfg)
     _draw_ball_marker(scene, ball_xy, ball_interpolated, cfg)
-    _draw_possession(scene, possession, cfg)
+    _draw_possession(scene, possession, team_colors, cfg)
     return scene

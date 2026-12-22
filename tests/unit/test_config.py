@@ -40,6 +40,10 @@ def test_defaults_match_spec() -> None:
     assert p.metrics.summary_min_visible_s == 3.0
     assert p.teams.crops_per_track == 5
     assert p.teams.n_teams == 2
+    assert p.teams.kit_crop_inset_fraction == 0.25
+    assert p.teams.kit_black_max_value == 60
+    assert p.teams.kit_grey_max_saturation == 45
+    assert p.teams.kit_white_min_value == 110
     assert p.teams.degenerate_embedding_rtol == 1e-6
     assert s.queue.job_ttl_s == 86400
     assert s.api.max_clip_s == 30

@@ -14,16 +14,18 @@ from numpy.typing import NDArray
 from futbol_eye.ball.path import choose_ball_path
 from futbol_eye.ball.recovery import BallTrack, interpolate_gaps
 from futbol_eye.config import PipelineConfig
-from futbol_eye.domain.types import FloatArray, HomographyStatus, Role, bottom_center
+from futbol_eye.domain.types import FloatArray, HomographyStatus, KitColor, Role, bottom_center
 from futbol_eye.io.video import iter_frames
 from futbol_eye.metrics.kinematics import TrackSeries, speeds_kmh
 from futbol_eye.metrics.possession import PlayerSnapshot, PossessionTracker
 from futbol_eye.metrics.summary import ClipStats, build_clip_stats
 from futbol_eye.pipeline.scan import Scan, project_on_ground
 from futbol_eye.pipeline.types import PipelineComponents
+from futbol_eye.render.palette import TeamColors
 from futbol_eye.teams.clustering import TeamClusterer
 from futbol_eye.teams.crops import sample_crops_per_track, torso_crop
 from futbol_eye.teams.goalkeepers import assign_goalkeepers
+from futbol_eye.teams.kit_color import team_kit_colors
 
 _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 
@@ -32,6 +34,7 @@ _TEAM_ROLES = (Role.PLAYER, Role.GOALKEEPER)
 class Analysis:
     """Per-clip results needed by pass 2 and the output documents.
 
+    `team_colors` are the BGR colours teams 0 and 1 are drawn in.
     `speeds[i]` maps track id to the shown speed (km/h) in frame i; hidden speeds are absent.
     `possession[i]` is the team in possession in frame i, None before anyone had the ball.
     `ball_owners[i]` is the track id of the player who has the ball in frame i, None when nobody
@@ -40,6 +43,7 @@ class Analysis:
 
     roles: dict[int, Role]
     teams: dict[int, int]
+    team_colors: TeamColors
     series: dict[int, TrackSeries]
     speeds: list[dict[int, float]]
     ball: BallTrack
@@ -143,13 +147,14 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
     components: PipelineComponents,
     cfg: PipelineConfig,
     on_progress: Callable[[float], None],
-) -> dict[int, int]:
-    """Team of every player and goalkeeper track.
+) -> tuple[dict[int, int], dict[int, KitColor]]:
+    """Team of every player and goalkeeper track, and the kit colour of each team.
 
     Players are clustered from torso crops of sampled frames. Goalkeepers take the team whose
     players' pitch centroid is nearest, or image centroid when any goalkeeper or every player
     lacks a reliable pitch position. When no player gets a team (no players, or no usable
     crops), goalkeepers get team 0, like every track of a degenerate clustering.
+    Kit colours come from the players' crops alone; a team without a usable crop has none.
     """
     players = {tid: series[tid].frames.tolist() for tid, r in roles.items() if r is Role.PLAYER}
     sample = sample_crops_per_track(players, cfg.teams.crops_per_track, cfg.teams.seed)
@@ -162,6 +167,7 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
         degenerate_rtol=cfg.teams.degenerate_embedding_rtol,
     )
     teams = clusterer.fit_predict_tracks(crops)
+    kits = team_kit_colors(crops, teams, cfg.teams)
     keepers = [tid for tid, r in roles.items() if r is Role.GOALKEEPER]
     if keepers and not teams:
         # No player team to join (Review Focus 3): every track gets team 0.
@@ -174,7 +180,7 @@ def fit_teams(  # noqa: PLR0913, PLR0917 - one argument per input of the stage
             gk_m = _mean_positions(scan, series, keepers, pitch=False)
             pl_m = _mean_positions(scan, series, teamed, pitch=False)
         teams.update(assign_goalkeepers(gk_m, pl_m, teams))
-    return teams
+    return teams, kits
 
 
 def recover_ball(scan: Scan, fps: float, cfg: PipelineConfig) -> BallTrack:
@@ -234,6 +240,7 @@ def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
     scan: Scan,
     roles: dict[int, Role],
     teams: dict[int, int],
+    team_colors: TeamColors,
     series: dict[int, TrackSeries],
     fps: float,
     cfg: PipelineConfig,
@@ -252,6 +259,7 @@ def post_process(  # noqa: PLR0913, PLR0917 - one argument per input of the stag
     return Analysis(
         roles=roles,
         teams=teams,
+        team_colors=team_colors,
         series=series,
         speeds=speeds,
         ball=ball,

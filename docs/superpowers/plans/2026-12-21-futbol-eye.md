@@ -640,17 +640,18 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
 - Consumes: `Tracks`, `BallTrack`, `PitchModel`, `ClipStats`, and `RenderConfig` (colours,
   label font scale, possession bar height as a fraction of the frame height).
 - Produces:
-  - `palette.TEAM_COLORS: tuple[BGR, BGR]`, `REFEREE_COLOR`, `BALL_COLOR` (a shared palette;
-    the Space CSS reuses its hex values).
+  - `palette.team_colors(kits, cfg) -> TeamColors` (display colours of teams 0 and 1 from their
+    kit colours; the Space reads them as hex from `StatsDoc.team_colors`), `REFEREE_COLOR`,
+    `BALL_COLOR`.
   - `def draw_frame(frame: NDArray[np.uint8], tracks: Tracks, teams: Mapping[int, int],
     speeds_kmh: Mapping[int, float], ball_xy: FloatArray, ball_interpolated: bool,
-    owner_id: int | None, possession: Mapping[int, float], cfg: RenderConfig) ->
-    NDArray[np.uint8]`. It uses supervision annotators where they fit and returns a new array.
+    owner_id: int | None, possession: Mapping[int, float], team_colors: TeamColors,
+    cfg: RenderConfig) -> NDArray[np.uint8]`. It uses supervision annotators where they fit and returns a new array.
   - `class H264Writer`: a context manager with `__init__(path: Path, fps: float, size:
     tuple[int, int])` and `write(frame)`. It pipes raw BGR into
     `ffmpeg -c:v libx264 -pix_fmt yuv420p -movflags +faststart`.
   - pydantic models, with `SCHEMA_VERSION = "1"`:
-    - `RadarDoc`: `schema_version`, `fps`, `pitch {length_m, width_m}`, `frames:
+    - `RadarDoc`: `schema_version`, `fps`, `pitch {length_m, width_m}`, `team_colors`, `frames:
       list[RadarFrame]`;
     - `RadarFrame`: `t`, `status`, `camera_polygon | None`, `players: list[RadarPlayer]`,
       `ball: RadarBall | None`;
@@ -658,7 +659,7 @@ All tasks in this milestone are core-only, use TDD, and are covered by the 90 % 
     - `RadarBall`: `x`, `y`, `interpolated`;
     - `StatsDoc`: `schema_version`, `clip {duration_s, fps, width, height}`,
       `models {detector, pitch, siglip}`, `pipeline_version`, `tracks`, `possession`,
-      `processing_seconds`.
+      `team_colors`, `processing_seconds`.
   - `def write_heatmap_png(heatmaps: Mapping[int, FloatArray], pitch: PitchModel, path: Path)
     -> None` (OpenCV only, no matplotlib).
 

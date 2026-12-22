@@ -26,6 +26,15 @@ pipeline:
     seed: 0
     # Fraction of the box trimmed on each side to isolate torso.
     torso_inset_fraction: 0.2
+    # Fraction of the torso crop trimmed on each side before its shirt colour is read, to leave
+    # out grass and the head.
+    kit_crop_inset_fraction: 0.25
+    # HSV value below which a shirt is black (0-255).
+    kit_black_max_value: 60
+    # HSV saturation below which a shirt has no hue: it is white or black (0-255).
+    kit_grey_max_saturation: 45
+    # HSV value above which a shirt without a hue is white, not black (0-255).
+    kit_white_min_value: 110
     # UMAP output dimensions.
     umap_n_components: 3
     # Crops per embedding batch.
@@ -100,10 +109,28 @@ pipeline:
     # Heatmap Gaussian sigma, bins.
     heatmap_sigma: 1.5
   render:
-    # BGR colours of team 0 and team 1.
-    team_colors_bgr: [[255, 140, 0], [0, 0, 220]]
-    # BGR colour of referees.
-    referee_color_bgr: [0, 215, 255]
+    # BGR display colour of each named kit colour. Each team is drawn in the colour nearest to
+    # its shirts.
+    kit_colors_bgr:
+      # Light grey, as dark lines are lost on grass.
+      black: [160, 160, 160]
+      white: [245, 245, 245]
+      red: [50, 50, 240]
+      orange: [0, 140, 255]
+      yellow: [0, 230, 255]
+      # A bright mint, clearly not the pitch.
+      green: [140, 255, 0]
+      blue: [255, 140, 0]
+      purple: [255, 100, 170]
+    # BGR colours of team 0 and team 1 when their kits have the same named colour or one of
+    # them is unknown.
+    fallback_team_colors_bgr: [[255, 140, 0], [0, 0, 220]]
+    # BGR colour of referees: magenta, which no kit colour is drawn in.
+    referee_color_bgr: [200, 0, 255]
+    # BGR colour of label text on light boxes.
+    label_dark_text_bgr: [20, 20, 20]
+    # BGR colour of label text on dark boxes.
+    label_light_text_bgr: [255, 255, 255]
     # BGR colour of the ball.
     ball_color_bgr: [255, 255, 255]
     # BGR colour of the ball marker outline.

@@ -38,5 +38,5 @@ involve them: the team clusterer is unsupervised and trains on nothing.
 
 The core is deterministic and testable without model weights. UMAP's output can differ from
 PCA's on real footage, so the real quality is judged on the integration clips, not in unit
-tests. Because labels carry no meaning, the renderer assigns team colours by label only and
-never names a side.
+tests. Because labels carry no meaning, the renderer draws each team in a colour
+close to its shirts, taken from the same torso crops, and never names a side.

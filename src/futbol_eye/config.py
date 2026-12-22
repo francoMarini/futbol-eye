@@ -22,6 +22,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from futbol_eye.domain.types import KitColor
 from futbol_eye.logging import LogLevel
 
 Channel = Annotated[int, Field(ge=0, le=255)]
@@ -84,6 +85,26 @@ class TeamsConfig(_Frozen):
             "Embeddings whose rows all lie within this distance of their mean count as "
             "identical, relative to max(1, norm of the mean) (relative)."
         ),
+    )
+    kit_crop_inset_fraction: float = Field(
+        default=0.25,
+        ge=0,
+        lt=0.5,
+        description=(
+            "Fraction of the torso crop trimmed on each side before its shirt colour is read, "
+            "to leave out grass and the head."
+        ),
+    )
+    kit_black_max_value: Channel = Field(
+        default=60, description="HSV value below which a shirt is black (0-255)."
+    )
+    kit_grey_max_saturation: Channel = Field(
+        default=45,
+        description="HSV saturation below which a shirt has no hue: it is white or black (0-255).",
+    )
+    kit_white_min_value: Channel = Field(
+        default=110,
+        description="HSV value above which a shirt without a hue is white, not black (0-255).",
     )
     umap_n_components: PositiveInt = Field(default=3, description="UMAP output dimensions.")
     embed_batch_size: PositiveInt = Field(default=32, description="Crops per embedding batch.")
@@ -259,13 +280,50 @@ class MetricsConfig(_Frozen):
     heatmap_sigma: PositiveFloat = Field(default=1.5, description="Heatmap Gaussian sigma, bins.")
 
 
+class KitColorsConfig(_Frozen):
+    """The colour each named kit is drawn in: close to the shirt and readable on grass."""
+
+    black: BgrColor = Field(
+        default=(160, 160, 160),
+        description="BGR colour of black kits: light grey, as dark lines are lost on grass.",
+    )
+    white: BgrColor = Field(default=(245, 245, 245), description="BGR colour of white kits.")
+    red: BgrColor = Field(default=(50, 50, 240), description="BGR colour of red kits.")
+    orange: BgrColor = Field(default=(0, 140, 255), description="BGR colour of orange kits.")
+    yellow: BgrColor = Field(default=(0, 230, 255), description="BGR colour of yellow kits.")
+    green: BgrColor = Field(
+        default=(140, 255, 0),
+        description="BGR colour of green kits: a bright mint, clearly not the pitch.",
+    )
+    blue: BgrColor = Field(default=(255, 140, 0), description="BGR colour of blue kits.")
+    purple: BgrColor = Field(default=(255, 100, 170), description="BGR colour of purple kits.")
+
+    def of(self, kit: KitColor) -> BgrColor:
+        """The display colour of `kit`."""
+        color: BgrColor = getattr(self, kit.value)
+        return color
+
+
 class RenderConfig(_Frozen):
-    team_colors_bgr: tuple[BgrColor, BgrColor] = Field(
-        default=((255, 140, 0), (0, 0, 220)), description="BGR colours of team 0 and team 1."
+    kit_colors_bgr: KitColorsConfig = Field(
+        default_factory=KitColorsConfig, description="BGR display colour of each named kit colour."
+    )
+    fallback_team_colors_bgr: tuple[BgrColor, BgrColor] = Field(
+        default=((255, 140, 0), (0, 0, 220)),
+        description=(
+            "BGR colours of team 0 and team 1 when their kits have the same named colour or one "
+            "of them is unknown."
+        ),
     )
     referee_color_bgr: BgrColor = Field(
-        default=(0, 215, 255),
-        description="BGR colour of referees.",
+        default=(200, 0, 255),
+        description="BGR colour of referees: magenta, which no kit colour is drawn in.",
+    )
+    label_dark_text_bgr: BgrColor = Field(
+        default=(20, 20, 20), description="BGR colour of label text on light boxes."
+    )
+    label_light_text_bgr: BgrColor = Field(
+        default=(255, 255, 255), description="BGR colour of label text on dark boxes."
     )
     ball_color_bgr: BgrColor = Field(default=(255, 255, 255), description="BGR colour of the ball.")
     ball_outline_color_bgr: BgrColor = Field(

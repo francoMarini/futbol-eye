@@ -17,7 +17,7 @@ import pytest
 import structlog
 from tests.unit.fakes import FakeDetector, FakeEmbedder, FakeKeypointDetector, FakeTracker
 
-from futbol_eye.config import PipelineConfig, PitchConfig
+from futbol_eye.config import BgrColor, PipelineConfig, PitchConfig, RenderConfig
 from futbol_eye.domain.artifacts import ArtifactName
 from futbol_eye.domain.types import Detections, FloatArray, HomographyStatus, Role, Tracks
 from futbol_eye.pipeline import (
@@ -29,6 +29,7 @@ from futbol_eye.pipeline import (
     scan,
 )
 from futbol_eye.pitch.protocols import KeypointDetector
+from futbol_eye.render.palette import bgr_to_hex
 from futbol_eye.render.schemas import RadarDoc, StatsDoc
 from futbol_eye.teams.pca_reducer import PcaReducer
 
@@ -324,6 +325,45 @@ def test_role_flicker_keeps_majority_role_and_team(
     assert calls[flip].roles[6] is Role.REFEREE
 
 
+def _hex(*colors: BgrColor) -> tuple[str, ...]:
+    return tuple(bgr_to_hex(c) for c in colors)
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_teams_are_drawn_and_reported_in_their_shirt_colours(tmp_path: Path) -> None:
+    white, yellow = (235, 235, 235), (0, 220, 220)
+    people = [
+        replace(p, color=white if p.color == RED else yellow) if p.role is Role.PLAYER else p
+        for p in PEOPLE
+    ]
+    clip = _write_clip(tmp_path / "kits.avi", people=people)
+    result = _run(tmp_path, _components(people=people), clip=clip)
+
+    stats = _stats(result)
+    team = {t.track_id: t.team for t in stats.tracks}
+    kits = RenderConfig().kit_colors_bgr
+    assert stats.team_colors[team[1]] == bgr_to_hex(kits.white)
+    assert stats.team_colors[team[3]] == bgr_to_hex(kits.yellow)
+    assert _radar(result).team_colors == stats.team_colors
+    # The fake ffmpeg stores raw frames: only player 1's team ever has the ball, so its colour
+    # fills the possession bar in the last row.
+    raw = np.fromfile(result.annotated, dtype=np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
+    assert (raw[:, -1] == kits.white).all()
+
+
+@pytest.mark.usefixtures("fake_ffmpeg")
+def test_teams_in_the_same_shirt_colour_use_the_fallback_pair(tmp_path: Path) -> None:
+    light, dark = (0, 0, 230), (0, 0, 120)  # two teams for the embedder, both red
+    people = [
+        replace(p, color=light if p.color == RED else dark) if p.role is Role.PLAYER else p
+        for p in PEOPLE
+    ]
+    clip = _write_clip(tmp_path / "reds.avi", people=people)
+    stats = _stats(_run(tmp_path, _components(people=people), clip=clip))
+    assert {t.team for t in stats.tracks} == {0, 1}
+    assert stats.team_colors == _hex(*RenderConfig().fallback_team_colors_bgr)
+
+
 @pytest.mark.usefixtures("fake_ffmpeg")
 def test_lone_goalkeeper_gets_team_zero(tmp_path: Path) -> None:
     people = (Person(5, Role.GOALKEEPER, YELLOW, 20, 50),)
@@ -333,6 +373,8 @@ def test_lone_goalkeeper_gets_team_zero(tmp_path: Path) -> None:
     stats = _stats(result)
     assert [(t.track_id, t.team) for t in stats.tracks] == [(5, 0)]
     assert stats.possession == {0: 1.0}
+    # A goalkeeper's shirt says nothing about the team's colour.
+    assert stats.team_colors == _hex(*RenderConfig().fallback_team_colors_bgr)
     assert all(p.team == 0 for f in _radar(result).frames for p in f.players)
 
 

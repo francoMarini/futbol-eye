@@ -29,7 +29,8 @@ class JobStatusResponse(BaseModel):
         description=(
             "Artifact name to download URL, for the files this job has; empty until status is "
             "`succeeded`. `radar.json` and `heatmap.png` exist only when the job ran the pitch "
-            "model."
+            "model. `team_colors` in `stats.json` has the colours of team 0 and team 1 in the "
+            "annotated video, as `#rrggbb`."
         )
     )
 
