@@ -13,6 +13,7 @@ from futbol_eye import __version__, components
 from futbol_eye.cli import app
 from futbol_eye.config import Settings, StorageConfig
 from futbol_eye.io.video import InvalidVideoError
+from futbol_eye.models.registry import WeightsDownloadError
 from futbol_eye.pipeline import ClipResult
 from futbol_eye.training.metrics import (
     ClassMetrics,
@@ -709,6 +710,22 @@ def test_worker_command_exits_2_on_an_unusable_revision(
     result = CliRunner().invoke(app, ["worker"])
     assert result.exit_code == 2
     assert "error: detector revision" in result.output
+    assert "work" not in calls.events
+
+
+def test_worker_command_exits_2_when_the_weights_cannot_be_downloaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_worker(monkeypatch, tmp_path)
+
+    def unreachable(_: Settings) -> None:
+        raise WeightsDownloadError("cannot download user/repo@abc: ConnectError: no route to host")
+
+    monkeypatch.setattr(components, "download_weights", unreachable)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 2
+    assert "error: cannot download user/repo@abc: ConnectError: no route to host" in result.output
+    assert "Traceback" not in result.output
     assert "work" not in calls.events
 
 

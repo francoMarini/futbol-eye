@@ -291,6 +291,7 @@ def worker() -> None:
     from futbol_eye import components  # noqa: PLC0415 - lazy: service only
     from futbol_eye.api.purge import purge_once  # noqa: PLC0415 - lazy: service only
     from futbol_eye.logging import configure_logging  # noqa: PLC0415 - lazy: service only
+    from futbol_eye.models.registry import WeightsDownloadError  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker.rq_worker import JobWorker  # noqa: PLC0415 - lazy: service only
     from futbol_eye.worker.store import LocalArtifactStore  # noqa: PLC0415 - lazy: service only
 
@@ -301,7 +302,7 @@ def worker() -> None:
         components.download_weights(settings)
     except ModuleNotFoundError as exc:
         _fail(f"{exc}. {ML_EXTRA_HINT}")
-    except ValueError as exc:  # model resolution
+    except (ValueError, WeightsDownloadError) as exc:  # model resolution; Hub or network
         _fail(str(exc))
     connection = Redis.from_url(settings.queue.redis_url)
     queue = rq.Queue(settings.queue.queue_name, connection=connection)
