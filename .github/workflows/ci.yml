@@ -86,3 +86,17 @@ jobs:
       - run: make test
         env:
           FUTBOL_EYE_REQUIRE_FFMPEG: "1"
+
+  # Smoke test of the static demo page in space/.
+  space:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - run: uv sync --locked --group space
+      - run: uv run --group space playwright install --with-deps chromium
+      - run: uv run --group space pytest -m space tests/space

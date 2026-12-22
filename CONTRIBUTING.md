@@ -29,6 +29,15 @@ make docker e2e
 docker compose down -v
 ```
 
+The smoke test of the static demo page (`space/`) needs a browser and is not part of `make test`:
+
+```bash
+uv run --group space playwright install chromium
+uv run --group space pytest -m space tests/space
+```
+
+To use an installed Chrome, skip the first command and set `FUTBOL_EYE_SPACE_CHANNEL=chrome`.
+
 ## Test-driven development
 
 Write a failing test first, make it pass with the smallest change, then refactor.
@@ -43,6 +52,6 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), for example
 
 1. Branch from `main`.
 2. Keep the change focused and run `make lint typecheck test` locally.
-3. Open a PR; all the checks must pass: `lint`, `typecheck`, `test`, `test-py313`, `docker`,
-   `integration` and `e2e`.
+3. Open a PR; all the checks must pass: `lint`, `typecheck`, `test`, `test-py313`, `space`,
+   `docker`, `integration` and `e2e`.
 4. Address review comments, then the owner merges.

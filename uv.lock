@@ -489,13 +489,15 @@ dev = [
     { name = "httpx2" },
     { name = "hypothesis" },
     { name = "mypy" },
-    { name = "playwright" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "scipy-stubs" },
     { name = "types-pyyaml" },
+]
+space = [
+    { name = "playwright" },
 ]
 
 [package.metadata]
@@ -535,7 +537,6 @@ dev = [
     { name = "httpx2", specifier = ">=2" },
     { name = "hypothesis" },
     { name = "mypy" },
-    { name = "playwright" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -543,6 +544,7 @@ dev = [
     { name = "scipy-stubs" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261220" },
 ]
+space = [{ name = "playwright" }]
 
 [[package]]
 name = "greenlet"

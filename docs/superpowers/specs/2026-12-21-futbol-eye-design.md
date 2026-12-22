@@ -236,8 +236,8 @@ protocols/adapters split holds.
 - **Extra `ml`:** torch (CPU wheels from the PyTorch index), ultralytics, transformers,
   umap-learn, trackers.
 - **Extra `train`:** roboflow, wandb, huggingface_hub.
-- **Dev group:** ruff, mypy, pytest, pytest-cov, hypothesis, pre-commit, Playwright (for the
-  single Space smoke test).
+- **Dev group:** ruff, mypy, pytest, pytest-cov, hypothesis, pre-commit.
+- **Space group:** Playwright, for the smoke test of the static page only.
 
 Heavy modules are imported only inside adapters, so `import futbol_eye` and the core tests
 work without the `ml` extra.
