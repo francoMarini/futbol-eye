@@ -25,10 +25,12 @@ jobs:
       - uses: ./.github/actions/build-image
         with:
           image: futbol-eye:ci
-          cache-to: type=gha,mode=max,ignore-error=true
+          # Only main writes the cache; pull requests read it (see ci.yml).
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,ignore-error=true' || '' }}
 
   # A separate job, so that pull request builds never hold a token that can write packages.
-  # It rebuilds from the cache the docker job just wrote and pushes the image it tested.
+  # It builds the image again, normally from the cache the docker job just wrote. A layer missing
+  # from the cache is rebuilt, so the smoke test runs again on the image that is pushed.
   publish:
     needs: docker
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

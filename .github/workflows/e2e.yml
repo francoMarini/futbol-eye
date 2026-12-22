@@ -33,10 +33,11 @@ jobs:
           docker run --rm --volume "$MODELS_DIR:/models" futbol-eye:test \
             pytest -m integration tests/integration -rA --durations=10 \
             -o faulthandler_timeout=360
-      # Only this job saves the cache: its files are a superset of those the e2e job needs.
-      - if: steps.models.outputs.hit != 'true'
+      # Only this job saves the cache: its files are a superset of those the e2e job needs. And only
+      # on main; pull requests read it (see ci.yml).
+      - if: github.ref == 'refs/heads/main' && steps.models.outputs.hit != 'true'
         run: sudo chown -R "$(id -u):$(id -g)" "$MODELS_DIR"
-      - if: steps.models.outputs.hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.models.outputs.hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.MODELS_DIR }}
@@ -60,7 +61,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version-file: .python-version
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: uv sync --locked
       - name: End-to-end tests
         timeout-minutes: 20
