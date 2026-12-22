@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
 MIN_CLIP_S = 15.0
 MAX_CLIP_S = 20.0
@@ -15,7 +15,7 @@ SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 HTTPS_URL_PATTERN = r"^https://\S+$"
 
 HttpsUrl = Annotated[str, Field(pattern=HTTPS_URL_PATTERN)]
-Text = Annotated[str, Field(min_length=1)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class DemoClip(BaseModel):

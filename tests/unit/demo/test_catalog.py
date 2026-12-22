@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 import yaml
@@ -46,6 +47,13 @@ def test_catalog_has_the_approved_segments() -> None:
     assert {clip.license_url for clip in clips} == {"https://creativecommons.org/licenses/by/3.0/"}
 
 
+def test_each_download_url_is_the_file_of_its_source_page() -> None:
+    for clip in load_catalog(CATALOG):
+        filename = unquote(clip.source_url).partition("File:")[2]
+        assert filename, clip.slug
+        assert filename in unquote(clip.download_url), clip.slug
+
+
 @pytest.mark.parametrize("duration_s", [15, 20])
 def test_durations_between_15_and_20(duration_s: float) -> None:
     assert DemoClip.model_validate(_entry(duration_s=duration_s)).duration_s == duration_s
@@ -85,9 +93,10 @@ def test_urls_must_be_https(field: str, url: str) -> None:
 
 
 @pytest.mark.parametrize("field", ["title", "attribution"])
-def test_empty_text_is_rejected(field: str) -> None:
+@pytest.mark.parametrize("text", ["", "   "])
+def test_blank_text_is_rejected(field: str, text: str) -> None:
     with pytest.raises(ValidationError, match=field):
-        DemoClip.model_validate(_entry(**{field: ""}))
+        DemoClip.model_validate(_entry(**{field: text}))
 
 
 def test_unknown_key_is_rejected(tmp_path: Path) -> None:
