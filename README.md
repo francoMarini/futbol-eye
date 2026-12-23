@@ -194,14 +194,15 @@ the frames. This project publishes the trained weights and no training images
 Measured in the Docker image on a standard GitHub-hosted runner, without a GPU. Each clip is 18 s of
 720p video at 25 frames per second, and the pitch model is off.
 
-| Clip | Time |
-|---|---|
-| `dob` | 292 s |
-| `ilirija` | 285 s |
-| `bravo` | 272 s |
-| `beltinci` | 295 s |
+| Clip | First run | Run of the online demo |
+|---|---|---|
+| `dob` | 292 s | 151 s |
+| `ilirija` | 285 s | 153 s |
+| `bravo` | 272 s | 142 s |
+| `beltinci` | 295 s | 161 s |
 
-That is about 16 s of work per second of video. The work grows with the number of frames. At this
+That is about 8 to 16 s of work per second of video. The two runs used different runners, and the
+processor is the likely reason for the gap. The work grows with the number of frames. At the slower
 speed a 30 s clip at 50 frames per second would take longer than the default job limit of 15 minutes,
 which `FUTBOL_EYE_QUEUE__JOB_TIMEOUT_S` changes.
 
@@ -269,8 +270,8 @@ docs/        design decisions, training guide, specification
 - A track that moves to another player of the same team is not noticed, nor is a switch close to the
   start or end of a track.
 - Team grouping can vary between machines. In 12 runs (the four demo clips with three seeds each, on
-  six CPU models) possession did not change. Three tracks in neither team's kit did change team, all
-  in `beltinci`.
+  six CPU models) possession did not change. Among the tracks of 3 s or more, three in neither team's
+  kit did change team, all in `beltinci`. Shorter tracks were not compared and can change too.
 
 ### Known errors of the demo, clip by clip
 
@@ -283,7 +284,8 @@ docs/        design decisions, training guide, specification
   A corner flag and two ball kids are counted as yellow players. Around 10 s a yellow player is labelled
   blue.
 - `bravo`: at about 1.8 s the marker jumps to a shoe while the ball is at the player's other foot. It is
-  also lost for moments in long passes. The assistant referee has no box at times.
+  also lost for moments in long passes. A blue player is labelled yellow for about the first 1.5 s. The
+  assistant referee has no box at times.
 - `beltinci`: the marker misses the ball mostly in the last 6 s. A blue player is labelled yellow around
   10 s and again for about the last second. Corner flags are drawn as referees. Ball kids and a person
   beyond the touchline are counted as players, in either team.
