@@ -77,8 +77,9 @@ repository. Attribution: "NK Nafta 1903".
 top.
 
 Changes made to each published segment: cut to 18 s from the 720p version on Commons, re-encoded
-with x264 (CRF 18), audio removed. In the demo, the analysis overlay will also be drawn on top.
+with x264 (CRF 18), audio removed. In the demo, the analysis overlay is also drawn on top.
 The segments and the GIF are published on the strength of the licence on YouTube: on 2026-12-22 each page showed
 "Creative Commons Attribution license (reuse allowed)". On the same day the Commons licence review
 was done for `ilirija` and `bravo` and still pending for `dob` and `beltinci`, with no deletion
-request on either page. The pending reviews are checked again before the demo page goes online.
+request on either page. The two pending reviews were checked again on 2026-12-23, before the demo page
+went online: still pending, no deletion request.
